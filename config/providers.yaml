@@ -1,0 +1,41 @@
+# Proveedores compatibles con la API de OpenAI (un único cliente, cambia base_url).
+# IDs comprobados en la documentación oficial el 2026-10-30:
+#   deepseek: https://api-docs.deepseek.com/
+#   openai:   https://developers.openai.com/api/docs/models
+#   xai:      https://docs.x.ai/docs/models
+#   gemini:   https://ai.google.dev/gemini-api/docs/models  y  /docs/openai
+providers:
+  deepseek:
+    base_url: https://api.deepseek.com
+    api_key_env: DEEPSEEK_API_KEY
+    default_model: deepseek-v4-pro
+    models: [deepseek-v4-pro, deepseek-flash]
+  openai:
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+    default_model: gpt-6.1-sol
+    models: [gpt-6-astra, gpt-6.1-sol, gpt-6.1-terra, gpt-6-luna]
+  xai:
+    base_url: https://api.x.ai/v1
+    api_key_env: XAI_API_KEY
+    default_model: grok-4.7
+    models: [grok-4.7, grok-4.6, grok-4.20-0309-reasoning, grok-4.20-0309-non-reasoning]
+  gemini:
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    api_key_env: GEMINI_API_KEY
+    default_model: gemini-3.8-flash
+    models: [gemini-4-argon, gemini-3.8-flash, gemini-3.5-flash-lite]
+
+# analyze_documents: SDK google-genai (nativo, no el endpoint OpenAI).
+documents:
+  api_key_env: GEMINI_API_KEY
+  model: gemini-3.8-flash
+  # Por encima de este tamaño (o siempre para PDF) se sube con la Files API.
+  inline_max_mb: 15
+
+# Imágenes con la cola de fal.ai (https://fal.ai/docs/model-apis/model-endpoints/queue)
+images:
+  api_key_env: FAL_KEY
+  queue_url: https://queue.fal.run
+  default_model: fal-ai/flux/schnell
+  models: [fal-ai/flux/schnell, fal-ai/flux/dev, fal-ai/flux-2-pro]
