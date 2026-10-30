@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>MEGACEREBRO-MCP — estado de la arquitectura</title>
+<!--
+  Fuente del PDF de estado. Al mejorar el proyecto:
+    1. actualiza las secciones afectadas y añade una fila al historial (sección 9);
+    2. ejecuta docs\generar_pdf.ps1  (escribe docs\ESTADO_ARQUITECTURA.pdf y la copia
+       en OneDrive\PROYECTOS\_RESUMENES\pdf\MEGACEREBRO-MCP.pdf);
+    3. commit + push.
+-->
+<style>
+@page { size:A4; margin:16mm 15mm 15mm; }
+*{box-sizing:border-box;}
+body{font-family:"Segoe UI",system-ui,sans-serif; font-size:10pt; line-height:1.5; color:#221F1A; margin:0;}
+h1{font-family:Georgia,serif; font-size:21pt; line-height:1.15; margin:0 0 4px; color:#26362A;
+   border-bottom:2.5px solid #A47C3B; padding-bottom:8px;}
+h2{font-family:Georgia,serif; font-size:13.5pt; margin:18px 0 7px; color:#37503B; page-break-after:avoid;}
+h3{font-size:10.5pt; margin:12px 0 5px; page-break-after:avoid;}
+p{margin:0 0 7px;}
+ul{margin:0 0 8px; padding-left:19px;} li{margin-bottom:3px;}
+code{font-family:Consolas,monospace; font-size:8.6pt; background:#EDEFE6; padding:1px 4px; border-radius:3px;}
+table{border-collapse:collapse; width:100%; margin:8px 0 12px; font-size:8.8pt; page-break-inside:avoid;}
+th{background:#37503B; color:#F4F2EA; text-align:left; padding:5px 8px; font-weight:600;}
+td{border-bottom:1px solid #D5D2C4; padding:4px 8px; vertical-align:top;}
+tr:nth-child(even) td{background:#F5F6F0;}
+blockquote{margin:8px 0; padding:8px 12px; background:#F2EEE2; border-left:3px solid #A47C3B; font-size:9.3pt;}
+.fig{page-break-inside:avoid; margin:6px 0 10px;}
+.fig svg{width:100%; height:auto; display:block;}
+.cap{font-size:8.3pt; color:#6b675d; margin-top:3px;}
+.ok{color:#2F6B3A; font-weight:600;} .pend{color:#A0632A; font-weight:600;}
+.salto{page-break-before:always;}
+.pie{margin-top:20px; padding-top:8px; border-top:1px solid #D5D2C4; font-size:8pt; color:#6b675d;}
+</style>
+</head>
+<body>
+
+<h1>MEGACEREBRO-MCP · arquitectura del cerebro</h1>
+
+<blockquote><strong>Estado a 30/10/2026 · v0.1.0.</strong> Primera versión funcional. Claude Code es el
+orquestador y megacerebro es su caja de herramientas: un servidor MCP por stdio que llama a otros
+modelos (DeepSeek, OpenAI, xAI y Gemini), analiza documentos con Gemini y genera imágenes con
+fal.ai. Pasan los 19 tests, todos con mocks. <span class="pend">Aún no se ha probado con claves reales.</span></blockquote>
+
+<table>
+<tr><th style="width:30%">Aspecto</th><th>Estado</th></tr>
+<tr><td>Código</td><td><code>C:\Users\quile\Dev\herramientas\MEGACEREBRO-MCP</code> · ~1.100 líneas (código, tests y scripts)</td></tr>
+<tr><td>Repositorio</td><td><code>omarquiles1/megacerebro-mcp</code> (privado), rama <code>main</code></td></tr>
+<tr><td>Stack</td><td>Python 3.12 · uv (<code>pyproject.toml</code> + <code>uv.lock</code>) · <code>mcp</code> 2.3 (<code>MCPServer</code>) · openai 3.41 · google-genai 2.34 · httpx · pydantic-settings</td></tr>
+<tr><td>Tests</td><td><span class="ok">19/19</span>, sin red y sin gastar créditos. Uno arranca el servidor real por stdio</td></tr>
+<tr><td>Prueba con claves reales</td><td><span class="pend">Pendiente</span>: hay que rellenar <code>.env</code> y ejecutar <code>scripts/smoke.py</code></td></tr>
+<tr><td>Registro en Claude Code</td><td><span class="pend">Pendiente</span> (comando <code>claude mcp add</code> en el README)</td></tr>
+<tr><td>Madurez</td><td>v1 funcional, sin uso real todavía</td></tr>
+</table>
+
+<h2>1. Arquitectura general</h2>
+<div class="fig">
+<svg viewBox="0 0 760 430" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, sans-serif" font-size="11">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#37503B"/></marker>
+  </defs>
+  <!-- Orquestador -->
+  <rect x="250" y="8" width="260" height="46" rx="8" fill="#26362A"/>
+  <text x="380" y="28" text-anchor="middle" fill="#F4F2EA" font-weight="700" font-size="13">Claude Code (orquestador)</text>
+  <text x="380" y="44" text-anchor="middle" fill="#D9D3BF" font-size="10">decide qué modelo usar y combina las respuestas</text>
+  <line x1="380" y1="54" x2="380" y2="84" stroke="#37503B" stroke-width="2" marker-end="url(#a)"/>
+  <text x="388" y="73" fill="#6b675d" font-size="10">JSON-RPC por stdio (stdout reservado al protocolo)</text>
+
+  <!-- Servidor -->
+  <rect x="20" y="86" width="720" height="200" rx="10" fill="#F5F6F0" stroke="#37503B" stroke-width="1.5"/>
+  <text x="34" y="105" fill="#37503B" font-weight="700" font-size="12">megacerebro-mcp · server.py (MCPServer)</text>
+
+  <!-- herramientas -->
+  <g font-size="10.5">
+    <rect x="34" y="114" width="128" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
+    <text x="98" y="135" text-anchor="middle" font-weight="600">ask_model</text>
+    <rect x="172" y="114" width="140" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
+    <text x="242" y="135" text-anchor="middle" font-weight="600">analyze_documents</text>
+    <rect x="322" y="114" width="120" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
+    <text x="382" y="135" text-anchor="middle" font-weight="600">image_submit</text>
+    <rect x="452" y="114" width="120" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
+    <text x="512" y="135" text-anchor="middle" font-weight="600">job_status</text>
+    <rect x="582" y="114" width="144" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
+    <text x="654" y="135" text-anchor="middle" font-weight="600">list_providers</text>
+  </g>
+
+  <!-- capa transversal -->
+  <rect x="34" y="158" width="692" height="40" rx="6" fill="#EDE6D3"/>
+  <text x="380" y="174" text-anchor="middle" font-weight="600">_safe() · nunca lanza: devuelve “ERROR [tipo código] mensaje”</text>
+  <text x="380" y="190" text-anchor="middle" font-size="10">jobs.py · JobStore.run_with_deadline(22 s) → resultado o “PENDIENTE job_id=…”</text>
+
+  <!-- backends -->
+  <rect x="34" y="208" width="200" height="66" rx="6" fill="#fff" stroke="#37503B"/>
+  <text x="134" y="226" text-anchor="middle" font-weight="700">providers.py · LLMRouter</text>
+  <text x="134" y="242" text-anchor="middle" font-size="10">un solo AsyncOpenAI</text>
+  <text x="134" y="256" text-anchor="middle" font-size="10">parametrizado por base_url</text>
+  <text x="134" y="269" text-anchor="middle" font-size="9.5" fill="#6b675d">retry.py: backoff 429/5xx/red</text>
+
+  <rect x="248" y="208" width="210" height="66" rx="6" fill="#fff" stroke="#37503B"/>
+  <text x="353" y="226" text-anchor="middle" font-weight="700">documents.py · DocumentAnalyzer</text>
+  <text x="353" y="242" text-anchor="middle" font-size="10">google-genai (aio)</text>
+  <text x="353" y="256" text-anchor="middle" font-size="10">PDF o &gt;15 MB → Files API; resto inline</text>
+  <text x="353" y="269" text-anchor="middle" font-size="9.5" fill="#6b675d">espera estado ACTIVE</text>
+
+  <rect x="472" y="208" width="254" height="66" rx="6" fill="#fff" stroke="#37503B"/>
+  <text x="599" y="226" text-anchor="middle" font-weight="700">images.py · FalClient</text>
+  <text x="599" y="242" text-anchor="middle" font-size="10">cola HTTP: submit → status → result</text>
+  <text x="599" y="256" text-anchor="middle" font-size="10">descarga a outputs/ (sin clave al CDN)</text>
+  <text x="599" y="269" text-anchor="middle" font-size="9.5" fill="#6b675d">trabajos persistidos en outputs/.jobs.json</text>
+
+  <!-- flechas a externos -->
+  <line x1="134" y1="274" x2="134" y2="318" stroke="#37503B" stroke-width="1.5" marker-end="url(#a)"/>
+  <line x1="353" y1="274" x2="353" y2="318" stroke="#37503B" stroke-width="1.5" marker-end="url(#a)"/>
+  <line x1="599" y1="274" x2="599" y2="318" stroke="#37503B" stroke-width="1.5" marker-end="url(#a)"/>
+
+  <!-- externos -->
+  <g font-size="10">
+    <rect x="20" y="320" width="228" height="62" rx="6" fill="#37503B"/>
+    <text x="134" y="337" text-anchor="middle" fill="#F4F2EA" font-weight="600">APIs compatibles con OpenAI</text>
+    <text x="134" y="352" text-anchor="middle" fill="#D9D3BF">DeepSeek · OpenAI · xAI · Gemini</text>
+    <text x="134" y="367" text-anchor="middle" fill="#D9D3BF">/chat/completions</text>
+    <rect x="258" y="320" width="190" height="62" rx="6" fill="#37503B"/>
+    <text x="353" y="337" text-anchor="middle" fill="#F4F2EA" font-weight="600">Gemini API nativa</text>
+    <text x="353" y="352" text-anchor="middle" fill="#D9D3BF">Files API + generate_content</text>
+    <text x="353" y="367" text-anchor="middle" fill="#D9D3BF">archivos 48 h, PDF ≤ 50 MB</text>
+    <rect x="472" y="320" width="254" height="62" rx="6" fill="#37503B"/>
+    <text x="599" y="337" text-anchor="middle" fill="#F4F2EA" font-weight="600">fal.ai · queue.fal.run</text>
+    <text x="599" y="352" text-anchor="middle" fill="#D9D3BF">IN_QUEUE → IN_PROGRESS → COMPLETED</text>
+    <text x="599" y="367" text-anchor="middle" fill="#D9D3BF">imagen → C:\…\outputs\img-xxxx.png</text>
+  </g>
+
+  <!-- config y logs -->
+  <rect x="20" y="394" width="360" height="30" rx="6" fill="#fff" stroke="#A47C3B" stroke-dasharray="4 3"/>
+  <text x="200" y="413" text-anchor="middle" font-size="10">settings.py · .env (claves) + config/providers.yaml (modelos)</text>
+  <rect x="392" y="394" width="334" height="30" rx="6" fill="#fff" stroke="#A47C3B" stroke-dasharray="4 3"/>
+  <text x="559" y="413" text-anchor="middle" font-size="10">log.py · stderr + logs/megacerebro.log (nunca stdout)</text>
+</svg>
+<div class="cap">Figura 1. Capas del servidor. El servidor no decide nada: solo traduce cada llamada de herramienta en una petición a un proveedor.</div>
+</div>
+
+<h2>2. Módulos</h2>
+<table>
+<tr><th style="width:24%">Archivo</th><th>Responsabilidad</th></tr>
+<tr><td><code>server.py</code></td><td>Define las 5 herramientas MCP, el contenedor <code>App</code> (carga diferida) y <code>_safe()</code>, que convierte cualquier excepción en texto</td></tr>
+<tr><td><code>jobs.py</code></td><td><code>JobStore</code>: tareas asyncio en segundo plano, plazo de 22 s y trabajos remotos de fal persistidos en JSON</td></tr>
+<tr><td><code>providers.py</code></td><td><code>LLMRouter</code>: un <code>AsyncOpenAI</code> por proveedor (cacheado), con <code>max_retries=0</code> en el SDK y reintentos propios. Admite inyectar un <code>http_client</code></td></tr>
+<tr><td><code>documents.py</code></td><td><code>DocumentAnalyzer</code>: valida rutas, sube PDF y archivos grandes con la Files API y envía el resto inline</td></tr>
+<tr><td><code>images.py</code></td><td><code>FalClient</code>: submit, status, result y descarga. Valida el ID del modelo (sin <code>..</code> ni URLs)</td></tr>
+<tr><td><code>retry.py</code></td><td><code>with_retries</code> (backoff exponencial con jitter, tope de 8 s), <code>is_retryable</code> y <code>format_error</code> con pistas para 401/403/404/429</td></tr>
+<tr><td><code>settings.py</code></td><td><code>Settings</code> (pydantic-settings, prefijo <code>MEGACEREBRO_</code>) y esquema del YAML de proveedores</td></tr>
+<tr><td><code>log.py</code></td><td>Logging a stderr y a archivo rotatorio (2 MB × 3); silencia el ruido de httpx</td></tr>
+</table>
+
+<h2>3. Herramientas expuestas</h2>
+<table>
+<tr><th style="width:36%">Firma</th><th>Devuelve</th></tr>
+<tr><td><code>ask_model(provider, prompt, system?, model?)</code></td><td>Texto de la respuesta, o <code>PENDIENTE job_id=ask-…</code> si pasa de 22 s. Avisa si la respuesta se truncó por límite de tokens</td></tr>
+<tr><td><code>analyze_documents(paths, question)</code></td><td>Texto de Gemini, o <code>PENDIENTE job_id=docs-…</code></td></tr>
+<tr><td><code>image_submit(prompt, model?)</code></td><td><code>job_id=img-…</code> al momento</td></tr>
+<tr><td><code>job_status(job_id)</code></td><td><code>EN_CURSO</code> (con posición en cola) · <code>COMPLETADO</code> + texto o <code>ruta:</code> · <code>FALLIDO</code> + error</td></tr>
+<tr><td><code>list_providers()</code></td><td>Modelos configurados y claves que faltan</td></tr>
+</table>
+
+<h2>4. Tiempos y trabajos largos</h2>
+<div class="fig">
+<svg viewBox="0 0 760 150" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, sans-serif" font-size="10.5">
+  <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#37503B"/></marker></defs>
+  <rect x="10" y="50" width="120" height="44" rx="6" fill="#26362A"/>
+  <text x="70" y="70" text-anchor="middle" fill="#F4F2EA" font-weight="600">llamada a</text>
+  <text x="70" y="85" text-anchor="middle" fill="#F4F2EA" font-weight="600">herramienta</text>
+  <line x1="130" y1="72" x2="175" y2="72" stroke="#37503B" stroke-width="1.5" marker-end="url(#b)"/>
+  <rect x="177" y="44" width="170" height="56" rx="6" fill="#fff" stroke="#37503B"/>
+  <text x="262" y="64" text-anchor="middle" font-weight="600">asyncio.create_task</text>
+  <text x="262" y="80" text-anchor="middle">asyncio.wait(timeout=22 s)</text>
+  <text x="262" y="93" text-anchor="middle" font-size="9.5" fill="#6b675d">la tarea no se cancela</text>
+  <line x1="347" y1="60" x2="420" y2="28" stroke="#37503B" stroke-width="1.5" marker-end="url(#b)"/>
+  <line x1="347" y1="86" x2="420" y2="116" stroke="#37503B" stroke-width="1.5" marker-end="url(#b)"/>
+  <text x="365" y="34" font-size="9.5" fill="#2F6B3A">&lt; 22 s</text>
+  <text x="365" y="122" font-size="9.5" fill="#A0632A">&gt; 22 s</text>
+  <rect x="422" y="8" width="200" height="38" rx="6" fill="#E3EDE0" stroke="#2F6B3A"/>
+  <text x="522" y="31" text-anchor="middle">respuesta directa (o ERROR)</text>
+  <rect x="422" y="98" width="200" height="38" rx="6" fill="#F2E6D6" stroke="#A0632A"/>
+  <text x="522" y="121" text-anchor="middle">PENDIENTE job_id=…</text>
+  <line x1="622" y1="117" x2="660" y2="117" stroke="#37503B" stroke-width="1.5" marker-end="url(#b)"/>
+  <rect x="662" y="92" width="92" height="50" rx="6" fill="#fff" stroke="#37503B"/>
+  <text x="708" y="113" text-anchor="middle" font-weight="600">job_status</text>
+  <text x="708" y="128" text-anchor="middle" font-size="9.5">más tarde</text>
+</svg>
+<div class="cap">Figura 2. Patrón de plazo duro. Las imágenes van siempre por submit/status. El texto y los documentos solo pasan a segundo plano si se alargan.</div>
+</div>
+<ul>
+<li><strong>Tres niveles de tiempo.</strong> Plazo de herramienta: 22 s (<code>MEGACEREBRO_TOOL_DEADLINE_S</code>). Timeout HTTP de los LLM: 180 s, porque siguen corriendo en segundo plano. Timeout de fal: 15 s, con 10 s de conexión.</li>
+<li><strong>Reintentos.</strong> Solo ante 429, 5xx y errores de red/timeout. Se hacen hasta 4 reintentos con espera 0,5 · 2<sup>n</sup> s (tope 8 s) y jitter del 50-100 %. Un 400, 401, 403 o 404 no se reintenta.</li>
+<li><strong>Persistencia.</strong> Los trabajos de fal sobreviven a un reinicio (<code>outputs/.jobs.json</code>). Los de texto viven en memoria y se pierden si Claude Code reinicia el servidor.</li>
+</ul>
+
+<h2>5. Proveedores y modelos</h2>
+<p>Están en <code>config/providers.yaml</code> y se comprobaron en la documentación oficial el 30/10/2026. Para cambiar un modelo basta con editar el YAML.</p>
+<table>
+<tr><th>Proveedor</th><th>base_url</th><th>Por defecto</th><th>Otros configurados</th></tr>
+<tr><td>deepseek</td><td><code>api.deepseek.com</code></td><td><code>deepseek-v4-pro</code></td><td><code>deepseek-flash</code></td></tr>
+<tr><td>openai</td><td><code>api.openai.com/v1</code></td><td><code>gpt-6.1-sol</code></td><td><code>gpt-6-astra</code>, <code>gpt-6.1-terra</code>, <code>gpt-6-luna</code></td></tr>
+<tr><td>xai</td><td><code>api.x.ai/v1</code></td><td><code>grok-4.7</code></td><td><code>grok-4.6</code>, <code>grok-4.20-0309-(non-)reasoning</code></td></tr>
+<tr><td>gemini</td><td><code>generativelanguage…/v1beta/openai/</code></td><td><code>gemini-3.8-flash</code></td><td><code>gemini-4-argon</code>, <code>gemini-3.5-flash-lite</code></td></tr>
+<tr><td>documentos</td><td>SDK google-genai</td><td><code>gemini-3.8-flash</code></td><td>umbral inline: 15 MB</td></tr>
+<tr><td>imágenes</td><td><code>queue.fal.run</code></td><td><code>fal-ai/flux/schnell</code></td><td><code>fal-ai/flux/dev</code>, <code>fal-ai/flux-2-pro</code></td></tr>
+</table>
+
+<h2>6. Calidad y pruebas</h2>
+<table>
+<tr><th style="width:26%">Archivo</th><th>Qué cubre</th></tr>
+<tr><td><code>test_ask_model.py</code> (11)</td><td>base_url por proveedor, system prompt, 429→éxito, 5xx agotado, 400 sin reintento, error de red, proveedor desconocido, clave ausente, aviso de truncado, plazo → job_id → COMPLETADO</td></tr>
+<tr><td><code>test_images.py</code> (4)</td><td>submit → IN_QUEUE → COMPLETED → descarga a outputs/; la clave no viaja al CDN; persistencia; fallo de fal; modelo inválido; 401</td></tr>
+<tr><td><code>test_documents.py</code> (3)</td><td>PDF por la Files API (PROCESSING → ACTIVE), texto inline, reintento ante 500, archivo inexistente, clave ausente</td></tr>
+<tr><td><code>test_stdio.py</code> (1)</td><td>Arranca el proceso real, completa el handshake MCP, lista herramientas y comprueba que no hay basura en stdout</td></tr>
+<tr><td><code>scripts/smoke.py</code></td><td>Opcional, con claves reales: «pong» por proveedor, una imagen y un documento</td></tr>
+</table>
+
+<h2>7. Decisiones y lecciones</h2>
+<ul>
+<li><strong>mcp 2.x renombró FastMCP a <code>MCPServer</code></strong> (<code>mcp.server.mcpserver</code>). Se usa la API nueva en lugar de fijar <code>mcp&lt;2</code>.</li>
+<li><strong>openai 3.x y google-genai 2.x usan <code>httpx2</code>, no <code>httpx</code></strong>, así que respx no los intercepta. En la primera tanda de tests, algunas peticiones llegaron a DeepSeek; con una clave falsa recibieron un 401 y no hubo coste. Solución: <code>LLMRouter(http_client=…)</code> con <code>httpx2.MockTransport</code>.</li>
+<li><strong>Reintentos propios, no los del SDK.</strong> Así la política es la misma para los tres SDK y se puede probar.</li>
+<li><strong>Un cliente httpx reutilizado para fal.</strong> Crear uno por petición costaba alrededor de 1 s de SSL en Windows; al reutilizarlo, los tests de imágenes bajaron de 6 s a 0,1 s.</li>
+<li><strong>uv</strong> se instaló con pip en Python 3.12 (<code>%APPDATA%\Python\Python312\Scripts\uv.exe</code>) y no está en el PATH.</li>
+</ul>
+
+<h2>8. Siguientes pasos</h2>
+<table>
+<tr><th style="width:6%">#</th><th>Tarea</th><th style="width:16%">Prioridad</th></tr>
+<tr><td>1</td><td>Rellenar <code>.env</code>, ejecutar <code>scripts/smoke.py</code> y confirmar los IDs de modelo contra las APIs reales</td><td>alta</td></tr>
+<tr><td>2</td><td>Registrar el servidor con <code>claude mcp add</code> y usarlo en una sesión real</td><td>alta</td></tr>
+<tr><td>3</td><td><code>ask_many(providers, prompt)</code>: consulta en paralelo para comparar o votar (la decisión sigue siendo de Claude)</td><td>media</td></tr>
+<tr><td>4</td><td>Registro de tokens y coste por llamada, con un tope diario configurable</td><td>media</td></tr>
+<tr><td>5</td><td>Persistir también los trabajos de texto y añadir <code>job_cancel</code></td><td>baja</td></tr>
+<tr><td>6</td><td>Limpieza automática de <code>outputs/</code> y de los archivos subidos a Gemini</td><td>baja</td></tr>
+</table>
+
+<h2>9. Historial</h2>
+<table>
+<tr><th style="width:14%">Fecha</th><th style="width:10%">Versión</th><th>Cambio</th></tr>
+<tr><td>30/10/2026</td><td>0.1.0</td><td>Primera versión: ask_model, analyze_documents, image_submit/job_status, list_providers; plazo de 22 s; reintentos; 19 tests; repo privado creado. Añadido este documento de estado.</td></tr>
+</table>
+
+<p class="pie">Fuente: <code>docs/estado.html</code> en el repo · regenerar con <code>docs\generar_pdf.ps1</code> · copia en <code>OneDrive\PROYECTOS\_RESUMENES\pdf\MEGACEREBRO-MCP.pdf</code></p>
+</body>
+</html>
