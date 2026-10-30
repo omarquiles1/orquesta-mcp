@@ -38,20 +38,22 @@ blockquote{margin:8px 0; padding:8px 12px; background:#F2EEE2; border-left:3px s
 
 <h1>MEGACEREBRO-MCP · arquitectura del cerebro</h1>
 
-<blockquote><strong>Estado a 30/10/2026 · v0.1.0.</strong> Primera versión funcional. Claude Code es el
-orquestador y megacerebro es su caja de herramientas: un servidor MCP por stdio que llama a otros
-modelos (DeepSeek, OpenAI, xAI y Gemini), analiza documentos con Gemini y genera imágenes con
-fal.ai. Pasan los 19 tests, todos con mocks. <span class="pend">Aún no se ha probado con claves reales.</span></blockquote>
+<blockquote><strong>Estado a 30/10/2026 · v0.2.0.</strong> Revisión de robustez sin cambiar la
+arquitectura: Claude Code sigue siendo el único orquestador y el servidor solo ejecuta. Novedades:
+límites configurables en el yaml, metadatos en las respuestas (modelo, tokens, latencia), carpetas
+permitidas en <code>analyze_documents</code>, <code>jobs.json</code> con escritura atómica,
+<code>list_jobs</code>, errores accionables, claves enmascaradas y ruff. Pasan los 45 tests y ruff no da
+avisos. <span class="pend">Aún no se ha probado con claves reales.</span></blockquote>
 
 <table>
 <tr><th style="width:30%">Aspecto</th><th>Estado</th></tr>
-<tr><td>Código</td><td><code>C:\Users\quile\Dev\herramientas\MEGACEREBRO-MCP</code> · ~1.100 líneas (código, tests y scripts)</td></tr>
+<tr><td>Código</td><td><code>C:\Users\quile\Dev\herramientas\MEGACEREBRO-MCP</code> · ~1.130 líneas de código + ~710 de tests y scripts</td></tr>
 <tr><td>Repositorio</td><td><code>omarquiles1/megacerebro-mcp</code> (privado), rama <code>main</code></td></tr>
-<tr><td>Stack</td><td>Python 3.12 · uv (<code>pyproject.toml</code> + <code>uv.lock</code>) · <code>mcp</code> 2.3 (<code>MCPServer</code>) · openai 3.41 · google-genai 2.34 · httpx · pydantic-settings</td></tr>
-<tr><td>Tests</td><td><span class="ok">19/19</span>, sin red y sin gastar créditos. Uno arranca el servidor real por stdio</td></tr>
-<tr><td>Prueba con claves reales</td><td><span class="pend">Pendiente</span>: hay que rellenar <code>.env</code> y ejecutar <code>scripts/smoke.py</code></td></tr>
+<tr><td>Stack</td><td>Python 3.12 · uv (<code>pyproject.toml</code> + <code>uv.lock</code>) · <code>mcp</code> 2.3 (<code>MCPServer</code>) · openai 3.41 · google-genai 2.34 · httpx · pydantic-settings · ruff</td></tr>
+<tr><td>Tests</td><td><span class="ok">45/45</span> y <code>ruff check</code> limpio. Sin red ni créditos; uno arranca el servidor real por stdio sin claves</td></tr>
+<tr><td>Prueba con claves reales</td><td><span class="pend">Pendiente</span>: hay que rellenar <code>.env</code> y ejecutar <code>scripts/smoke_test.py</code> (tabla OK/FALLO, latencia y coste)</td></tr>
 <tr><td>Registro en Claude Code</td><td><span class="pend">Pendiente</span> (comando <code>claude mcp add</code> en el README)</td></tr>
-<tr><td>Madurez</td><td>v1 funcional, sin uso real todavía</td></tr>
+<tr><td>Madurez</td><td>v0.2 robusta, sin uso real todavía</td></tr>
 </table>
 
 <h2>1. Arquitectura general</h2>
@@ -73,22 +75,24 @@ fal.ai. Pasan los 19 tests, todos con mocks. <span class="pend">Aún no se ha pr
   <text x="34" y="105" fill="#37503B" font-weight="700" font-size="12">megacerebro-mcp · server.py (MCPServer)</text>
 
   <!-- herramientas -->
-  <g font-size="10.5">
-    <rect x="34" y="114" width="128" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
-    <text x="98" y="135" text-anchor="middle" font-weight="600">ask_model</text>
-    <rect x="172" y="114" width="140" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
-    <text x="242" y="135" text-anchor="middle" font-weight="600">analyze_documents</text>
-    <rect x="322" y="114" width="120" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
-    <text x="382" y="135" text-anchor="middle" font-weight="600">image_submit</text>
-    <rect x="452" y="114" width="120" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
-    <text x="512" y="135" text-anchor="middle" font-weight="600">job_status</text>
-    <rect x="582" y="114" width="144" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
-    <text x="654" y="135" text-anchor="middle" font-weight="600">list_providers</text>
+  <g font-size="10">
+    <rect x="34" y="114" width="107" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
+    <text x="87.5" y="135" text-anchor="middle" font-weight="600">ask_model</text>
+    <rect x="151" y="114" width="107" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
+    <text x="204.5" y="135" text-anchor="middle" font-weight="600">analyze_documents</text>
+    <rect x="268" y="114" width="107" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
+    <text x="321.5" y="135" text-anchor="middle" font-weight="600">image_submit</text>
+    <rect x="385" y="114" width="107" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
+    <text x="438.5" y="135" text-anchor="middle" font-weight="600">job_status</text>
+    <rect x="502" y="114" width="107" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
+    <text x="555.5" y="135" text-anchor="middle" font-weight="600">list_jobs</text>
+    <rect x="619" y="114" width="107" height="34" rx="6" fill="#fff" stroke="#A47C3B"/>
+    <text x="672.5" y="135" text-anchor="middle" font-weight="600">list_providers</text>
   </g>
 
   <!-- capa transversal -->
   <rect x="34" y="158" width="692" height="40" rx="6" fill="#EDE6D3"/>
-  <text x="380" y="174" text-anchor="middle" font-weight="600">_safe() · nunca lanza: devuelve “ERROR [tipo código] mensaje”</text>
+  <text x="380" y="174" text-anchor="middle" font-weight="600">_safe() · nunca lanza ni devuelve trazas: “ERROR: qué falló, dónde y qué hacer”</text>
   <text x="380" y="190" text-anchor="middle" font-size="10">jobs.py · JobStore.run_with_deadline(22 s) → resultado o “PENDIENTE job_id=…”</text>
 
   <!-- backends -->
@@ -96,19 +100,19 @@ fal.ai. Pasan los 19 tests, todos con mocks. <span class="pend">Aún no se ha pr
   <text x="134" y="226" text-anchor="middle" font-weight="700">providers.py · LLMRouter</text>
   <text x="134" y="242" text-anchor="middle" font-size="10">un solo AsyncOpenAI</text>
   <text x="134" y="256" text-anchor="middle" font-size="10">parametrizado por base_url</text>
-  <text x="134" y="269" text-anchor="middle" font-size="9.5" fill="#6b675d">retry.py: backoff 429/5xx/red</text>
+  <text x="134" y="269" text-anchor="middle" font-size="9.5" fill="#6b675d">retry.py: ≤3 reintentos 429/5xx/red</text>
 
   <rect x="248" y="208" width="210" height="66" rx="6" fill="#fff" stroke="#37503B"/>
   <text x="353" y="226" text-anchor="middle" font-weight="700">documents.py · DocumentAnalyzer</text>
   <text x="353" y="242" text-anchor="middle" font-size="10">google-genai (aio)</text>
   <text x="353" y="256" text-anchor="middle" font-size="10">PDF o &gt;15 MB → Files API; resto inline</text>
-  <text x="353" y="269" text-anchor="middle" font-size="9.5" fill="#6b675d">espera estado ACTIVE</text>
+  <text x="353" y="269" text-anchor="middle" font-size="9.5" fill="#6b675d">solo allowed_dirs · máx. 50 MB</text>
 
   <rect x="472" y="208" width="254" height="66" rx="6" fill="#fff" stroke="#37503B"/>
   <text x="599" y="226" text-anchor="middle" font-weight="700">images.py · FalClient</text>
   <text x="599" y="242" text-anchor="middle" font-size="10">cola HTTP: submit → status → result</text>
   <text x="599" y="256" text-anchor="middle" font-size="10">descarga a outputs/ (sin clave al CDN)</text>
-  <text x="599" y="269" text-anchor="middle" font-size="9.5" fill="#6b675d">trabajos persistidos en outputs/.jobs.json</text>
+  <text x="599" y="269" text-anchor="middle" font-size="9.5" fill="#6b675d">jobs.json atómico · tope 20 img/sesión</text>
 
   <!-- flechas a externos -->
   <line x1="134" y1="274" x2="134" y2="318" stroke="#37503B" stroke-width="1.5" marker-end="url(#a)"/>
@@ -128,42 +132,43 @@ fal.ai. Pasan los 19 tests, todos con mocks. <span class="pend">Aún no se ha pr
     <rect x="472" y="320" width="254" height="62" rx="6" fill="#37503B"/>
     <text x="599" y="337" text-anchor="middle" fill="#F4F2EA" font-weight="600">fal.ai · queue.fal.run</text>
     <text x="599" y="352" text-anchor="middle" fill="#D9D3BF">IN_QUEUE → IN_PROGRESS → COMPLETED</text>
-    <text x="599" y="367" text-anchor="middle" fill="#D9D3BF">imagen → C:\…\outputs\img-xxxx.png</text>
+    <text x="599" y="367" text-anchor="middle" fill="#D9D3BF">→ outputs\images\fecha_slug.png</text>
   </g>
 
   <!-- config y logs -->
   <rect x="20" y="394" width="360" height="30" rx="6" fill="#fff" stroke="#A47C3B" stroke-dasharray="4 3"/>
-  <text x="200" y="413" text-anchor="middle" font-size="10">settings.py · .env (claves) + config/providers.yaml (modelos)</text>
+  <text x="200" y="413" text-anchor="middle" font-size="10">settings.py · .env (claves) + providers.yaml (modelos y límites, pydantic)</text>
   <rect x="392" y="394" width="334" height="30" rx="6" fill="#fff" stroke="#A47C3B" stroke-dasharray="4 3"/>
-  <text x="559" y="413" text-anchor="middle" font-size="10">log.py · stderr + logs/megacerebro.log (nunca stdout)</text>
+  <text x="559" y="413" text-anchor="middle" font-size="10">log.py · stderr + logs/ rotativo · claves enmascaradas</text>
 </svg>
 <div class="cap">Figura 1. Capas del servidor. El servidor no decide nada: solo traduce cada llamada de herramienta en una petición a un proveedor.</div>
 </div>
 
 <h2>2. Módulos</h2>
 <table>
-<tr><th style="width:24%">Archivo</th><th>Responsabilidad</th></tr>
-<tr><td><code>server.py</code></td><td>Define las 5 herramientas MCP, el contenedor <code>App</code> (carga diferida) y <code>_safe()</code>, que convierte cualquier excepción en texto</td></tr>
-<tr><td><code>jobs.py</code></td><td><code>JobStore</code>: tareas asyncio en segundo plano, plazo de 22 s y trabajos remotos de fal persistidos en JSON</td></tr>
-<tr><td><code>providers.py</code></td><td><code>LLMRouter</code>: un <code>AsyncOpenAI</code> por proveedor (cacheado), con <code>max_retries=0</code> en el SDK y reintentos propios. Admite inyectar un <code>http_client</code></td></tr>
-<tr><td><code>documents.py</code></td><td><code>DocumentAnalyzer</code>: valida rutas, sube PDF y archivos grandes con la Files API y envía el resto inline</td></tr>
-<tr><td><code>images.py</code></td><td><code>FalClient</code>: submit, status, result y descarga. Valida el ID del modelo (sin <code>..</code> ni URLs)</td></tr>
-<tr><td><code>retry.py</code></td><td><code>with_retries</code> (backoff exponencial con jitter, tope de 8 s), <code>is_retryable</code> y <code>format_error</code> con pistas para 401/403/404/429</td></tr>
-<tr><td><code>settings.py</code></td><td><code>Settings</code> (pydantic-settings, prefijo <code>MEGACEREBRO_</code>) y esquema del YAML de proveedores</td></tr>
-<tr><td><code>log.py</code></td><td>Logging a stderr y a archivo rotatorio (2 MB × 3); silencia el ruido de httpx</td></tr>
+<tr><th style="width:22%">Archivo</th><th>Responsabilidad</th></tr>
+<tr><td><code>server.py</code></td><td>Define las 6 herramientas MCP y sus descripciones (para qué sirve, cuándo NO usarla, qué devuelve). Valida la configuración al arrancar y <code>_safe()</code> convierte cualquier excepción en texto sin traza</td></tr>
+<tr><td><code>settings.py</code></td><td>Claves de <code>.env</code> (pydantic-settings) y esquema pydantic del yaml: <code>https</code> obligatorio, límites positivos y <code>allowed_dirs</code> resueltas. Un yaml inválido da <code>ConfigError</code> y no tumba el proceso</td></tr>
+<tr><td><code>providers.py</code></td><td><code>LLMRouter</code>: un <code>AsyncOpenAI</code> por proveedor con timeout y <code>max_tokens</code> propios (<code>max_completion_tokens</code> en OpenAI). <code>AskResult</code> guarda texto, modelo, tokens, latencia y coste</td></tr>
+<tr><td><code>documents.py</code></td><td><code>check_path()</code>: solo rutas absolutas, resueltas con <code>Path.resolve()</code>, dentro de <code>allowed_dirs</code>, existentes y de 50 MB como máximo. Usa la Files API para PDF y archivos de más de 15 MB</td></tr>
+<tr><td><code>images.py</code></td><td><code>FalClient</code>: submit, status, result y descarga a <code>outputs/images/AAAAMMDD-HHMMSS_slug.png</code>. Tope de imágenes por sesión. El cliente httpx se crea al usarlo por primera vez</td></tr>
+<tr><td><code>jobs.py</code></td><td><code>JobStore</code> con <code>JobRecord</code> (pydantic). Persiste en <code>outputs/jobs.json</code> con escritura atómica (temporal + <code>os.replace</code>) y guarda los 200 últimos. Un trabajo de texto en curso al reiniciar pasa a FALLIDO</td></tr>
+<tr><td><code>retry.py</code></td><td><code>with_retries</code>: hasta 3 reintentos, backoff de 0,5·2<sup>n</sup> s con jitter, solo ante 429, 5xx y errores de red o timeout. <code>explain()</code> genera mensajes del tipo «401 en deepseek: revisa DEEPSEEK_API_KEY»</td></tr>
+<tr><td><code>log.py</code></td><td>Logging a stderr (UTF-8) y a archivo rotatorio de 2 MB × 3. <code>MaskingFormatter</code> enmascara las claves conocidas y los patrones <code>sk-</code>, <code>AIza</code>, <code>Bearer</code> y <code>?key=</code></td></tr>
 </table>
 
 <h2>3. Herramientas expuestas</h2>
 <table>
-<tr><th style="width:36%">Firma</th><th>Devuelve</th></tr>
-<tr><td><code>ask_model(provider, prompt, system?, model?)</code></td><td>Texto de la respuesta, o <code>PENDIENTE job_id=ask-…</code> si pasa de 22 s. Avisa si la respuesta se truncó por límite de tokens</td></tr>
-<tr><td><code>analyze_documents(paths, question)</code></td><td>Texto de Gemini, o <code>PENDIENTE job_id=docs-…</code></td></tr>
-<tr><td><code>image_submit(prompt, model?)</code></td><td><code>job_id=img-…</code> al momento</td></tr>
-<tr><td><code>job_status(job_id)</code></td><td><code>EN_CURSO</code> (con posición en cola) · <code>COMPLETADO</code> + texto o <code>ruta:</code> · <code>FALLIDO</code> + error</td></tr>
-<tr><td><code>list_providers()</code></td><td>Modelos configurados y claves que faltan</td></tr>
+<tr><th style="width:34%">Firma</th><th>Devuelve</th></tr>
+<tr><td><code>ask_model(provider, prompt, system?, model?)</code></td><td>Texto + «modelo · tokens de entrada/salida · latencia», o <code>PENDIENTE job_id=ask-…</code>. En xai no busca en X</td></tr>
+<tr><td><code>analyze_documents(paths, question)</code></td><td>Texto de Gemini + metadatos, o <code>PENDIENTE job_id=docs-…</code></td></tr>
+<tr><td><code>image_submit(prompt, model?)</code></td><td><code>job_id=img-…</code> al instante</td></tr>
+<tr><td><code>job_status(job_id)</code></td><td><code>EN_CURSO</code> (con posición en cola) · <code>COMPLETADO</code> + texto o <code>ruta:</code> · <code>FALLIDO</code> + motivo</td></tr>
+<tr><td><code>list_jobs(limit=10)</code></td><td>Últimos trabajos: id, estado, proveedor/modelo, fecha, inicio del prompt y ruta</td></tr>
+<tr><td><code>list_providers()</code></td><td>Modelos, claves que faltan, carpetas permitidas, imágenes usadas y límites</td></tr>
 </table>
 
-<h2>4. Tiempos y trabajos largos</h2>
+<h2>4. Tiempos, reintentos y trabajos largos</h2>
 <div class="fig">
 <svg viewBox="0 0 760 150" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, sans-serif" font-size="10.5">
   <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#37503B"/></marker></defs>
@@ -180,67 +185,78 @@ fal.ai. Pasan los 19 tests, todos con mocks. <span class="pend">Aún no se ha pr
   <text x="365" y="34" font-size="9.5" fill="#2F6B3A">&lt; 22 s</text>
   <text x="365" y="122" font-size="9.5" fill="#A0632A">&gt; 22 s</text>
   <rect x="422" y="8" width="200" height="38" rx="6" fill="#E3EDE0" stroke="#2F6B3A"/>
-  <text x="522" y="31" text-anchor="middle">respuesta directa (o ERROR)</text>
+  <text x="522" y="31" text-anchor="middle">respuesta + metadatos (o ERROR)</text>
   <rect x="422" y="98" width="200" height="38" rx="6" fill="#F2E6D6" stroke="#A0632A"/>
-  <text x="522" y="121" text-anchor="middle">PENDIENTE job_id=…</text>
+  <text x="522" y="114" text-anchor="middle">PENDIENTE job_id=…</text>
+  <text x="522" y="128" text-anchor="middle" font-size="9.5" fill="#6b675d">registrado en outputs/jobs.json</text>
   <line x1="622" y1="117" x2="660" y2="117" stroke="#37503B" stroke-width="1.5" marker-end="url(#b)"/>
   <rect x="662" y="92" width="92" height="50" rx="6" fill="#fff" stroke="#37503B"/>
   <text x="708" y="113" text-anchor="middle" font-weight="600">job_status</text>
   <text x="708" y="128" text-anchor="middle" font-size="9.5">más tarde</text>
 </svg>
-<div class="cap">Figura 2. Patrón de plazo duro. Las imágenes van siempre por submit/status. El texto y los documentos solo pasan a segundo plano si se alargan.</div>
+<div class="cap">Figura 2. Patrón de plazo duro. Las imágenes van siempre por submit/status; texto y documentos solo pasan a segundo plano si se alargan.</div>
 </div>
 <ul>
-<li><strong>Tres niveles de tiempo.</strong> Plazo de herramienta: 22 s (<code>MEGACEREBRO_TOOL_DEADLINE_S</code>). Timeout HTTP de los LLM: 180 s, porque siguen corriendo en segundo plano. Timeout de fal: 15 s, con 10 s de conexión.</li>
-<li><strong>Reintentos.</strong> Solo ante 429, 5xx y errores de red/timeout. Se hacen hasta 4 reintentos con espera 0,5 · 2<sup>n</sup> s (tope 8 s) y jitter del 50-100 %. Un 400, 401, 403 o 404 no se reintenta.</li>
-<li><strong>Persistencia.</strong> Los trabajos de fal sobreviven a un reinicio (<code>outputs/.jobs.json</code>). Los de texto viven en memoria y se pierden si Claude Code reinicia el servidor.</li>
+<li><strong>Límites en el yaml</strong> (<code>defaults</code> y por proveedor): <code>max_tokens</code> 4096 · <code>timeout_s</code> 120 (documentos 180, fal 10) · <code>tool_deadline_s</code> 22 · <code>max_retries</code> 3 · <code>max_file_mb</code> 50 · <code>max_images_per_session</code> 20.</li>
+<li><strong>Reintentos</strong> solo ante 429, 5xx y errores de red o timeout. 400, 401, 403 y 404 fallan al momento con un mensaje que dice qué variable o qué parte del yaml revisar.</li>
+<li><strong>Persistencia</strong>: imágenes y trabajos en segundo plano viven en <code>outputs/jobs.json</code> (job_id, proveedor, modelo, prompt, estado, ruta, fechas). Las imágenes pendientes se siguen consultando tras un reinicio.</li>
 </ul>
 
-<h2>5. Proveedores y modelos</h2>
-<p>Están en <code>config/providers.yaml</code> y se comprobaron en la documentación oficial el 30/10/2026. Para cambiar un modelo basta con editar el YAML.</p>
+<h2>5. Proveedores, modelos y precios</h2>
+<p>Están en <code>config/providers.yaml</code> y se comprobaron en la documentación oficial el 30/10/2026. Los precios, en USD por millón de tokens de entrada/salida, solo los usa <code>smoke_test.py</code> para estimar el coste.</p>
 <table>
-<tr><th>Proveedor</th><th>base_url</th><th>Por defecto</th><th>Otros configurados</th></tr>
-<tr><td>deepseek</td><td><code>api.deepseek.com</code></td><td><code>deepseek-v4-pro</code></td><td><code>deepseek-flash</code></td></tr>
-<tr><td>openai</td><td><code>api.openai.com/v1</code></td><td><code>gpt-6.1-sol</code></td><td><code>gpt-6-astra</code>, <code>gpt-6.1-terra</code>, <code>gpt-6-luna</code></td></tr>
-<tr><td>xai</td><td><code>api.x.ai/v1</code></td><td><code>grok-4.7</code></td><td><code>grok-4.6</code>, <code>grok-4.20-0309-(non-)reasoning</code></td></tr>
-<tr><td>gemini</td><td><code>generativelanguage…/v1beta/openai/</code></td><td><code>gemini-3.8-flash</code></td><td><code>gemini-4-argon</code>, <code>gemini-3.5-flash-lite</code></td></tr>
-<tr><td>documentos</td><td>SDK google-genai</td><td><code>gemini-3.8-flash</code></td><td>umbral inline: 15 MB</td></tr>
-<tr><td>imágenes</td><td><code>queue.fal.run</code></td><td><code>fal-ai/flux/schnell</code></td><td><code>fal-ai/flux/dev</code>, <code>fal-ai/flux-2-pro</code></td></tr>
+<tr><th>Proveedor</th><th>base_url</th><th>Por defecto</th><th>Precio por defecto</th><th>Otros</th></tr>
+<tr><td>deepseek</td><td><code>api.deepseek.com</code></td><td><code>deepseek-v4-pro</code></td><td>1,32 / 3,96 (punta)</td><td><code>deepseek-flash</code></td></tr>
+<tr><td>openai</td><td><code>api.openai.com/v1</code></td><td><code>gpt-6.1-sol</code></td><td>2 / 10</td><td><code>gpt-6-astra</code>, <code>gpt-6.1-terra</code>, <code>gpt-6-luna</code></td></tr>
+<tr><td>xai</td><td><code>api.x.ai/v1</code></td><td><code>grok-4.7</code></td><td>2 / 6</td><td><code>grok-4.6</code>, <code>grok-4.20-0309-*</code></td></tr>
+<tr><td>gemini</td><td><code>generativelanguage…/v1beta/openai/</code></td><td><code>gemini-3.8-flash</code></td><td>0,75 / 3,75</td><td><code>gemini-4-argon</code>, <code>gemini-3.5-flash-lite</code></td></tr>
+<tr><td>documentos</td><td>SDK google-genai</td><td><code>gemini-3.8-flash</code></td><td>0,75 / 3,75</td><td>Files API para PDF y archivos &gt;15 MB</td></tr>
+<tr><td>imágenes</td><td><code>queue.fal.run</code></td><td><code>fal-ai/flux/schnell</code></td><td>0,003 $/MP</td><td><code>fal-ai/flux/dev</code>, <code>fal-ai/flux-2-pro</code></td></tr>
 </table>
 
-<h2>6. Calidad y pruebas</h2>
-<table>
-<tr><th style="width:26%">Archivo</th><th>Qué cubre</th></tr>
-<tr><td><code>test_ask_model.py</code> (11)</td><td>base_url por proveedor, system prompt, 429→éxito, 5xx agotado, 400 sin reintento, error de red, proveedor desconocido, clave ausente, aviso de truncado, plazo → job_id → COMPLETADO</td></tr>
-<tr><td><code>test_images.py</code> (4)</td><td>submit → IN_QUEUE → COMPLETED → descarga a outputs/; la clave no viaja al CDN; persistencia; fallo de fal; modelo inválido; 401</td></tr>
-<tr><td><code>test_documents.py</code> (3)</td><td>PDF por la Files API (PROCESSING → ACTIVE), texto inline, reintento ante 500, archivo inexistente, clave ausente</td></tr>
-<tr><td><code>test_stdio.py</code> (1)</td><td>Arranca el proceso real, completa el handshake MCP, lista herramientas y comprueba que no hay basura en stdout</td></tr>
-<tr><td><code>scripts/smoke.py</code></td><td>Opcional, con claves reales: «pong» por proveedor, una imagen y un documento</td></tr>
-</table>
-
-<h2>7. Decisiones y lecciones</h2>
+<h2>6. Seguridad</h2>
 <ul>
-<li><strong>mcp 2.x renombró FastMCP a <code>MCPServer</code></strong> (<code>mcp.server.mcpserver</code>). Se usa la API nueva en lugar de fijar <code>mcp&lt;2</code>.</li>
-<li><strong>openai 3.x y google-genai 2.x usan <code>httpx2</code>, no <code>httpx</code></strong>, así que respx no los intercepta. En la primera tanda de tests, algunas peticiones llegaron a DeepSeek; con una clave falsa recibieron un 401 y no hubo coste. Solución: <code>LLMRouter(http_client=…)</code> con <code>httpx2.MockTransport</code>.</li>
-<li><strong>Reintentos propios, no los del SDK.</strong> Así la política es la misma para los tres SDK y se puede probar.</li>
-<li><strong>Un cliente httpx reutilizado para fal.</strong> Crear uno por petición costaba alrededor de 1 s de SSL en Windows; al reutilizarlo, los tests de imágenes bajaron de 6 s a 0,1 s.</li>
-<li><strong>uv</strong> se instaló con pip en Python 3.12 (<code>%APPDATA%\Python\Python312\Scripts\uv.exe</code>) y no está en el PATH.</li>
+<li><strong>Claves</strong>: solo en <code>.env</code>, que está en <code>.gitignore</code>; el yaml guarda nombres de variable. Los logs y los errores se enmascaran, y la clave de fal no se envía al CDN de descarga.</li>
+<li><strong>Archivos</strong>: <code>analyze_documents</code> solo lee dentro de <code>allowed_dirs</code> (Dev, OneDrive/PROYECTOS, Documents, Downloads). Rechaza rutas relativas, <code>..</code> y enlaces que salgan de esas carpetas. La carpeta protegida de la Beca IUTA queda fuera.</li>
+<li><strong>Coste</strong>: <code>max_tokens</code> por llamada y tope de imágenes por sesión.</li>
+<li><strong>Protocolo</strong>: nada escribe en stdout; un test lo comprueba buscando <code>print(</code> en <code>src/</code>.</li>
 </ul>
 
-<h2>8. Siguientes pasos</h2>
+<h2>7. Calidad y pruebas</h2>
 <table>
-<tr><th style="width:6%">#</th><th>Tarea</th><th style="width:16%">Prioridad</th></tr>
-<tr><td>1</td><td>Rellenar <code>.env</code>, ejecutar <code>scripts/smoke.py</code> y confirmar los IDs de modelo contra las APIs reales</td><td>alta</td></tr>
-<tr><td>2</td><td>Registrar el servidor con <code>claude mcp add</code> y usarlo en una sesión real</td><td>alta</td></tr>
-<tr><td>3</td><td><code>ask_many(providers, prompt)</code>: consulta en paralelo para comparar o votar (la decisión sigue siendo de Claude)</td><td>media</td></tr>
-<tr><td>4</td><td>Registro de tokens y coste por llamada, con un tope diario configurable</td><td>media</td></tr>
-<tr><td>5</td><td>Persistir también los trabajos de texto y añadir <code>job_cancel</code></td><td>baja</td></tr>
-<tr><td>6</td><td>Limpieza automática de <code>outputs/</code> y de los archivos subidos a Gemini</td><td>baja</td></tr>
+<tr><th style="width:27%">Archivo</th><th>Qué cubre</th></tr>
+<tr><td><code>test_ask_model.py</code> (18)</td><td>Éxito con metadatos, <code>max_completion_tokens</code> en OpenAI, base_url de Gemini, clave ausente, proveedor desconocido, 429→éxito, 429 agotado (1+3), 400/401/403 sin reintento, mensaje del 401, 5xx, timeout, red, clave enmascarada, truncado, plazo→job_id→jobs.json</td></tr>
+<tr><td><code>test_images.py</code> (14)</td><td>Flujo completo y nombre <code>fecha_slug.png</code>, campos de jobs.json, <strong>reinicio</strong> (pendiente → completado → otro reinicio), texto pendiente → FALLIDO, escritura atómica, list_jobs, fallo de fal, presupuesto, clave ausente, 401, 429, timeout, modelo inválido, slug</td></tr>
+<tr><td><code>test_documents.py</code> (7)</td><td>Éxito (PDF por Files API + texto inline + reintento ante 500), ruta fuera de allowed_dirs, <code>..</code>, ruta relativa, archivo inexistente, tamaño máximo, clave ausente</td></tr>
+<tr><td><code>test_config_and_logging.py</code> (5)</td><td>base_url exactas y yaml sin claves; yaml inválido → error sin caída; enmascarado; formatter; sin <code>print(</code> en <code>src/</code></td></tr>
+<tr><td><code>test_stdio.py</code> (1)</td><td>Servidor real sin claves: handshake, 6 herramientas con «Cuándo…» en la descripción, error claro de clave y aviso en el log</td></tr>
+<tr><td><code>scripts/smoke_test.py</code></td><td>Opcional, con claves reales: tabla proveedor · modelo · OK/FALLO · latencia · tokens · coste aproximado</td></tr>
 </table>
 
-<h2>9. Historial</h2>
+<h2>8. Decisiones y lecciones</h2>
+<ul>
+<li><strong>mcp 2.x renombró FastMCP a <code>MCPServer</code></strong>; en el cliente, los campos pasan a snake_case (<code>server_info</code>, <code>input_schema</code>).</li>
+<li><strong>openai 3.x y google-genai 2.x usan <code>httpx2</code></strong>, así que respx no los ve. Los tests inyectan <code>httpx2.MockTransport</code>.</li>
+<li><strong><code>max_tokens</code> está obsoleto en OpenAI</strong>: el yaml permite elegir <code>max_tokens_param</code> por proveedor.</li>
+<li><strong>Windows</strong>: stderr se fuerza a UTF-8 (cp1252 rompía las tildes en el log de Claude Code). <code>os.replace</code> se reintenta si un lector bloquea <code>jobs.json</code>. Crear clientes HTTP carga SSL (~0,5 s), así que se crean al usarlos por primera vez; los tests bajaron de ~60 s a ~12 s.</li>
+<li><strong>uv</strong> no está en el PATH: el registro usa la ruta absoluta de <code>uv.exe</code>.</li>
+</ul>
+
+<h2>9. Siguientes pasos</h2>
 <table>
-<tr><th style="width:14%">Fecha</th><th style="width:10%">Versión</th><th>Cambio</th></tr>
+<tr><th style="width:6%">#</th><th>Tarea</th><th style="width:14%">Prioridad</th></tr>
+<tr><td>1</td><td>Rellenar <code>.env</code>, ejecutar <code>scripts/smoke_test.py</code> y confirmar IDs y precios contra las APIs reales</td><td>alta</td></tr>
+<tr><td>2</td><td>Registrar el servidor con <code>claude mcp add</code> y comprobarlo con <code>/mcp</code> en una sesión real</td><td>alta</td></tr>
+<tr><td>3</td><td>Búsqueda en X con la Responses API de xAI (<code>x_search</code>) como herramienta aparte</td><td>media</td></tr>
+<tr><td>4</td><td><code>ask_many(providers, prompt)</code>: consulta en paralelo (la decisión sigue siendo de Claude)</td><td>media</td></tr>
+<tr><td>5</td><td>Registro acumulado de tokens y coste por sesión, con tope diario</td><td>media</td></tr>
+<tr><td>6</td><td><code>job_cancel</code> y limpieza automática de <code>outputs/</code> y de los archivos subidos a Gemini</td><td>baja</td></tr>
+</table>
+
+<h2>10. Historial</h2>
+<table>
+<tr><th style="width:13%">Fecha</th><th style="width:9%">Versión</th><th>Cambio</th></tr>
+<tr><td>30/10/2026</td><td>0.2.0</td><td>Revisión de robustez: límites en el yaml y validación al arrancar, metadatos en las respuestas, allowed_dirs y tamaño máximo, jobs.json atómico con todos los campos y list_jobs, imágenes con nombre <code>fecha_slug</code> y tope por sesión, 3 reintentos máximo, errores accionables, claves enmascaradas, stderr en UTF-8, smoke_test con tabla y coste, ruff. Tests: de 19 a 45.</td></tr>
 <tr><td>30/10/2026</td><td>0.1.0</td><td>Primera versión: ask_model, analyze_documents, image_submit/job_status, list_providers; plazo de 22 s; reintentos; 19 tests; repo privado creado. Añadido este documento de estado.</td></tr>
 </table>
 

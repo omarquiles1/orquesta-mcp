@@ -1,4 +1,7 @@
-"""Servidor MCP (stdio). No decide nada: solo ejecuta llamadas a otros modelos."""
+"""Servidor MCP (stdio). No decide nada: solo ejecuta llamadas a otros modelos.
+
+El SDK mcp 2.x renombró FastMCP a MCPServer; la API de decoradores es la misma.
+"""
 
 import asyncio
 import logging
@@ -10,20 +13,21 @@ from mcp.server.mcpserver import MCPServer
 
 from .documents import DocumentAnalyzer
 from .images import FalClient
-from .jobs import Job, JobStore
-from .log import setup_logging
+from .jobs import JobRecord, JobStore
+from .log import register_secrets, setup_logging
 from .providers import LLMRouter
 from .retry import ToolError, format_error
-from .settings import ProvidersConfig, Settings, get_settings, load_providers
+from .settings import ConfigError, ProvidersConfig, Settings, get_settings, load_providers
 
 log = logging.getLogger("megacerebro")
 
 mcp = MCPServer(
     "megacerebro",
     instructions=(
-        "Caja de herramientas para consultar otros modelos (DeepSeek, OpenAI, xAI, Gemini) y generar "
-        "imágenes con fal.ai. Ninguna herramienta bloquea más de ~25 s: si responde 'PENDIENTE job_id=…', "
-        "consulta después con job_status. Los errores llegan como texto que empieza por 'ERROR'."
+        "Caja de herramientas para consultar otros modelos (DeepSeek, OpenAI, xAI, Gemini), analizar "
+        "documentos locales con Gemini y generar imágenes con fal.ai. Tú decides qué usar; el servidor solo "
+        "ejecuta. Ninguna herramienta bloquea más de ~25 s: si la respuesta es 'PENDIENTE job_id=…', consulta "
+        "después con job_status. Los errores llegan como texto que empieza por 'ERROR' e indican qué hacer."
     ),
 )
 
@@ -39,139 +43,245 @@ class App:
 
 
 @lru_cache
-def get_app() -> App:
+def _build_app() -> App:
     settings = get_settings()
     cfg = load_providers(settings.providers_file)
+    register_secrets(settings.secrets())
     return App(
         settings=settings,
         cfg=cfg,
         router=LLMRouter(cfg, settings),
         docs=DocumentAnalyzer(cfg, settings),
         fal=FalClient(cfg, settings),
-        jobs=JobStore(settings.outputs_dir / ".jobs.json"),
+        jobs=JobStore(settings.outputs_dir / "jobs.json"),
     )
+
+
+def get_app() -> App:
+    """La configuración inválida no tumba el servidor: cada herramienta devuelve el error."""
+    try:
+        return _build_app()
+    except ConfigError as e:
+        raise ToolError(f"{e}. Corrige config/providers.yaml (se recarga en la siguiente llamada).") from e
 
 
 async def _safe(fn: Callable[[], Awaitable[str]]) -> str:
     try:
         return await fn()
-    except Exception as e:  # nunca tumbar el proceso
-        if isinstance(e, ToolError):
-            log.info("ToolError: %s", e)
-        else:
-            log.exception("Fallo en herramienta")
+    except ToolError as e:
+        log.info("ToolError: %s", e)
+        return format_error(e)
+    except Exception as e:  # nunca tumbar el proceso ni devolver trazas
+        log.exception("Fallo inesperado en herramienta")
         return format_error(e)
 
 
 @mcp.tool()
 async def ask_model(provider: str, prompt: str, system: str | None = None, model: str | None = None) -> str:
-    """Envía un prompt a otro LLM y devuelve su respuesta en texto.
+    """Pide a OTRO modelo de lenguaje una respuesta en texto (segunda opinión, comparar enfoques,
+    delegar redacción o razonamiento a un modelo concreto).
 
-    provider: deepseek | openai | xai | gemini (ver list_providers).
-    model: opcional; si se omite se usa el modelo por defecto del proveedor.
-    Si tarda más de ~22 s devuelve 'PENDIENTE job_id=…' (consultar con job_status).
+    Cuándo usarla: quieres la respuesta de un proveedor concreto: deepseek, openai, xai o gemini.
+    Cuándo NO: para leer archivos locales (usa analyze_documents), para buscar en la web o en X
+    (en xai responde como modelo normal y NO busca en X: eso requeriría la Responses API con x_search,
+    que no está implementada), ni para tareas que puedes resolver tú mismo sin coste.
+
+    Args:
+        provider: deepseek | openai | xai | gemini (list_providers muestra modelos y claves).
+        prompt: mensaje del usuario para ese modelo; debe ser autocontenido.
+        system: instrucción de sistema opcional.
+        model: ID de modelo opcional; si se omite, el modelo por defecto del proveedor.
+
+    Devuelve: el texto de la respuesta seguido de una línea de metadatos (modelo usado, tokens de
+    entrada y salida, latencia). Si tarda más de ~22 s devuelve 'PENDIENTE job_id=…' (usa job_status).
+    Si falla devuelve 'ERROR: …' con la causa y qué hacer.
     """
-    app = get_app()
-    return await _safe(
-        lambda: app.jobs.run_with_deadline(
-            "ask", app.router.ask(provider, prompt, system, model), app.settings.tool_deadline_s
-        )
-    )
-
-
-@mcp.tool()
-async def analyze_documents(paths: list[str], question: str) -> str:
-    """Analiza archivos locales (PDF, texto, imágenes…) con Gemini y responde a `question`.
-
-    paths: rutas absolutas. Los PDF y los archivos grandes se suben por la Files API de Gemini.
-    Si tarda más de ~22 s devuelve 'PENDIENTE job_id=…' (consultar con job_status).
-    """
-    app = get_app()
-    return await _safe(
-        lambda: app.jobs.run_with_deadline("docs", app.docs.analyze(paths, question), app.settings.tool_deadline_s)
-    )
-
-
-@mcp.tool()
-async def image_submit(prompt: str, model: str | None = None) -> str:
-    """Encola una generación de imagen en fal.ai y devuelve un job_id al momento.
-
-    model: endpoint de fal (p. ej. fal-ai/flux/schnell); por defecto el de config/providers.yaml.
-    El resultado se obtiene con job_status(job_id), que devuelve la ruta del archivo en ./outputs.
-    """
-    app = get_app()
-
     async def run() -> str:
-        remote = await asyncio.wait_for(app.fal.submit(prompt, model), app.settings.tool_deadline_s)
-        job = app.jobs.add_remote("img", remote)
-        return f"job_id={job.id}\nmodelo={remote['model']}\nConsulta el estado con job_status('{job.id}')."
+        app = get_app()
+        name = provider.strip().lower()
+        p = app.router.provider(name)
+
+        async def text() -> str:
+            return (await app.router.ask(name, prompt, system, model)).render()
+
+        return await app.jobs.run_with_deadline(
+            "ask", name, model or p.default_model, prompt, text(), app.cfg.defaults.tool_deadline_s
+        )
 
     return await _safe(run)
 
 
-def _render(job: Job) -> str:
-    if job.error:
-        return f"FALLIDO job_id={job.id}\n{job.error}"
-    if job.paths:
-        return f"COMPLETADO job_id={job.id}\n" + "\n".join(f"ruta: {p}" for p in job.paths)
-    return f"COMPLETADO job_id={job.id}\n\n{job.result}"
+@mcp.tool()
+async def analyze_documents(paths: list[str], question: str) -> str:
+    """Analiza archivos locales con Gemini (PDF, texto, código, CSV, imágenes) y responde a `question`.
+
+    Cuándo usarla: PDF largos o escaneados, varios documentos a la vez o archivos que no conviene
+    leer enteros en tu contexto. Los PDF y los archivos de más de 15 MB se suben con la Files API
+    de Gemini; se borran solos a las 48 h.
+    Cuándo NO: archivos pequeños de texto o código que puedes leer tú directamente; carpetas fuera
+    de documents.allowed_dirs (se rechazan); material confidencial que no deba salir a Google.
+
+    Args:
+        paths: rutas ABSOLUTAS de archivos dentro de las carpetas permitidas (máx. 50 MB cada uno).
+        question: qué quieres saber de los documentos.
+
+    Devuelve: la respuesta de Gemini más una línea de metadatos (modelo, número de archivos, tokens,
+    latencia), o 'PENDIENTE job_id=…' si tarda más de ~22 s, o 'ERROR: …'.
+    """
+    async def run() -> str:
+        app = get_app()
+        coro = app.docs.analyze(paths, question)
+        return await app.jobs.run_with_deadline(
+            "docs", "gemini", app.cfg.documents.model, question, coro, app.cfg.defaults.tool_deadline_s
+        )
+
+    return await _safe(run)
 
 
-async def _poll_fal(app: App, job: Job) -> str:
+@mcp.tool()
+async def image_submit(prompt: str, model: str | None = None) -> str:
+    """Encola la generación de una imagen en fal.ai y devuelve un job_id al instante.
+
+    Cuándo usarla: hace falta un archivo de imagen nuevo (ilustración, prototipo visual, portada).
+    Cuándo NO: para diagramas exactos o gráficos de datos (mejor código: SVG, matplotlib…), ni para
+    editar imágenes existentes. Cada sesión tiene un presupuesto máximo de imágenes (por defecto 20).
+
+    Args:
+        prompt: descripción de la imagen (mejor en inglés para los modelos FLUX).
+        model: endpoint de fal opcional (p. ej. fal-ai/flux/schnell, fal-ai/flux-2-pro).
+
+    Devuelve: 'job_id=img-…'. Luego llama a job_status(job_id) hasta que diga COMPLETADO; entonces
+    devuelve la ruta del PNG en outputs/images/ (nunca base64).
+    """
+    async def run() -> str:
+        app = get_app()
+        m = app.fal.resolve_model(model)
+        remote = await asyncio.wait_for(app.fal.submit(prompt, m), app.cfg.defaults.tool_deadline_s)
+        job = app.jobs.create("image", "fal", m, prompt, remote=remote)
+        return f"job_id={job.job_id}\nmodelo={m}\nConsulta el estado con job_status('{job.job_id}')."
+
+    return await _safe(run)
+
+
+def _render(job: JobRecord) -> str:
+    if job.status == "FALLIDO":
+        return f"FALLIDO job_id={job.job_id}\n{job.error}"
+    if job.path:
+        paths = [job.path, *job.extra_paths]
+        return f"COMPLETADO job_id={job.job_id}\n" + "\n".join(f"ruta: {p}" for p in paths)
+    return f"COMPLETADO job_id={job.job_id}\n\n{job.result}"
+
+
+async def _poll_fal(app: App, job: JobRecord) -> str:
+    assert job.remote is not None
     st = await app.fal.status(job.remote)
     status = st.get("status", "?")
     if status in ("IN_QUEUE", "IN_PROGRESS"):
         pos = f", posición en cola {st['queue_position']}" if st.get("queue_position") is not None else ""
-        return f"EN_CURSO job_id={job.id} ({status}{pos}, {job.elapsed()})"
+        return f"EN_CURSO job_id={job.job_id} ({status}{pos}, {job.elapsed()})"
     if status != "COMPLETED":
-        return f"EN_CURSO job_id={job.id} (estado desconocido de fal: {status})"
+        return f"EN_CURSO job_id={job.job_id} (estado de fal: {status})"
     if st.get("error"):
-        job.error = f"ERROR [fal {st.get('error_type', '')}] {st['error']}"
+        kind = st.get("error_type") or "error"
+        app.jobs.finish(job, error=f"ERROR: fal.ai no generó la imagen ({kind}: {st['error']}).")
     else:
         result = await app.fal.result(job.remote)
-        job.paths = [str(p) for p in await app.fal.download_images(result, app.settings.outputs_dir, job.id)]
-        job.result = "ok"
-    app.jobs.update(job)
+        saved = await app.fal.download_images(result, app.settings.outputs_dir / "images", job.prompt)
+        app.jobs.finish(job, result="ok", path=str(saved[0]), extra_paths=[str(p) for p in saved[1:]])
     return _render(job)
 
 
 @mcp.tool()
 async def job_status(job_id: str) -> str:
-    """Estado de un trabajo largo: EN_CURSO, COMPLETADO (con texto o ruta de archivo) o FALLIDO."""
-    app = get_app()
+    """Consulta un trabajo largo (imagen, o texto/documento que devolvió PENDIENTE).
 
+    Cuándo usarla: después de image_submit, o cuando otra herramienta devolvió 'PENDIENTE job_id=…'.
+    Espera unos segundos entre consultas; las imágenes suelen tardar entre 2 y 30 s.
+
+    Devuelve: 'EN_CURSO …' (con posición en cola si la hay), 'COMPLETADO …' con el texto o con
+    'ruta: <archivo>', o 'FALLIDO …' con el motivo.
+    """
     async def run() -> str:
+        app = get_app()
         job = app.jobs.get(job_id)
         if job is None:
-            raise ToolError(f"job_id desconocido: '{job_id}' (los trabajos de texto se pierden al reiniciar).")
+            raise ToolError(f"job_id desconocido: '{job_id}'. Usa list_jobs para ver los recientes.")
         if job.done:
             return _render(job)
         if job.remote is None:
-            return f"EN_CURSO job_id={job.id} ({job.kind}, {job.elapsed()})"
+            return f"EN_CURSO job_id={job.job_id} ({job.kind}, {job.elapsed()})"
         try:
-            return await asyncio.wait_for(_poll_fal(app, job), app.settings.tool_deadline_s)
+            return await asyncio.wait_for(_poll_fal(app, job), app.cfg.defaults.tool_deadline_s)
         except TimeoutError:
-            return f"EN_CURSO job_id={job.id} (fal no respondió a tiempo; vuelve a consultar)"
+            return f"EN_CURSO job_id={job.job_id} (fal no respondió a tiempo; vuelve a consultar)"
+
+    return await _safe(run)
+
+
+@mcp.tool()
+async def list_jobs(limit: int = 10) -> str:
+    """Lista los últimos trabajos largos (imágenes y tareas que pasaron a segundo plano), del más reciente
+    al más antiguo, con estado, modelo, fecha, inicio del prompt y ruta del resultado.
+
+    Cuándo usarla: para recuperar un job_id olvidado o ver qué imágenes se generaron.
+    Devuelve: una línea por trabajo, o 'No hay trabajos registrados.'.
+    """
+    async def run() -> str:
+        app = get_app()
+        jobs = app.jobs.latest(max(1, min(limit, 100)))
+        if not jobs:
+            return "No hay trabajos registrados."
+        lines = []
+        for j in jobs:
+            prompt = j.prompt if len(j.prompt) <= 50 else j.prompt[:50] + "…"
+            where = f" · {j.path}" if j.path else ""
+            lines.append(f"{j.job_id} · {j.status} · {j.provider}/{j.model} · {j.created_at} · \"{prompt}\"{where}")
+        return "\n".join(lines)
 
     return await _safe(run)
 
 
 @mcp.tool()
 async def list_providers() -> str:
-    """Lista proveedores, modelos configurados y si su clave está presente."""
-    app = get_app()
-    lines = []
-    for name, p in app.cfg.providers.items():
-        ok = "ok" if app.settings.key(p.api_key_env) else f"SIN {p.api_key_env}"
-        lines.append(f"{name} [{ok}] defecto={p.default_model} modelos={', '.join(p.models)}")
-    d, i = app.cfg.documents, app.cfg.images
-    lines.append(f"analyze_documents [{'ok' if app.settings.key(d.api_key_env) else 'SIN ' + d.api_key_env}] modelo={d.model}")
-    lines.append(f"image_submit [{'ok' if app.settings.key(i.api_key_env) else 'SIN ' + i.api_key_env}] defecto={i.default_model} modelos={', '.join(i.models)}")
-    return "\n".join(lines)
+    """Lista proveedores y modelos configurados, si su clave está en .env y los límites activos.
+
+    Cuándo usarla: antes de elegir provider/model en ask_model o si una herramienta dice que falta
+    una clave. No hace llamadas de red ni gasta créditos.
+    """
+    async def run() -> str:
+        app = get_app()
+        s, d = app.settings, app.cfg.defaults
+
+        def ok(env: str) -> str:
+            return "ok" if s.key(env) else f"falta {env}"
+
+        lines = [f"{n} [{ok(p.api_key_env)}] defecto={p.default_model} · modelos: {', '.join(p.models)}"
+                 for n, p in app.cfg.providers.items()]
+        doc, img = app.cfg.documents, app.cfg.images
+        lines.append(f"analyze_documents [{ok(doc.api_key_env)}] modelo={doc.model} · máx {doc.max_file_mb:.0f} MB "
+                     f"· carpetas: {', '.join(str(p) for p in doc.allowed_dirs)}")
+        lines.append(f"image_submit [{ok(img.api_key_env)}] defecto={img.default_model} · usadas "
+                     f"{app.fal.submitted}/{img.max_images_per_session} esta sesión")
+        lines.append(f"límites: max_tokens={d.max_tokens} · timeout={d.timeout_s:.0f} s · plazo herramienta="
+                     f"{d.tool_deadline_s:.0f} s · reintentos={d.max_retries}")
+        return "\n".join(lines)
+
+    return await _safe(run)
 
 
 def main() -> None:
     settings = get_settings()
+    register_secrets(settings.secrets())
     setup_logging(settings.log_file, settings.log_level)
-    log.info("megacerebro-mcp arrancando (stdio)")
+    try:
+        app = _build_app()
+        missing = [f"{n} ({p.api_key_env})" for n, p in app.cfg.providers.items() if not settings.key(p.api_key_env)]
+        if not settings.key(app.cfg.images.api_key_env):
+            missing.append(f"imágenes ({app.cfg.images.api_key_env})")
+        log.info("megacerebro-mcp arrancando (stdio). Configuración válida.")
+        if missing:
+            log.warning("Sin clave (sus herramientas devolverán error): %s", ", ".join(missing))
+    except ConfigError as e:
+        log.error("Configuración inválida: %s. El servidor arranca igualmente; "
+                  "las herramientas devolverán el error.", e)
     mcp.run("stdio")

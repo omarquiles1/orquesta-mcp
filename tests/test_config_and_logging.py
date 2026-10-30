@@ -1,0 +1,58 @@
+import logging
+from pathlib import Path
+
+import pytest
+
+from megacerebro_mcp import server
+from megacerebro_mcp.log import MaskingFormatter, mask_secrets, register_secrets
+from megacerebro_mcp.settings import ROOT, ConfigError, Settings, load_providers
+
+
+def test_yaml_has_no_secrets_and_expected_base_urls():
+    text = (ROOT / "config" / "providers.yaml").read_text(encoding="utf-8")
+    assert "sk-" not in text and "AIza" not in text
+    cfg = load_providers(ROOT / "config" / "providers.yaml")
+    assert {n: p.base_url for n, p in cfg.providers.items()} == {
+        "deepseek": "https://api.deepseek.com",
+        "openai": "https://api.openai.com/v1",
+        "xai": "https://api.x.ai/v1",
+        "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
+    }
+    assert cfg.defaults.max_retries == 3
+
+
+def test_invalid_config_is_reported_not_raised(tmp_path: Path, monkeypatch):
+    bad = tmp_path / "providers.yaml"
+    bad.write_text("providers:\n  x:\n    base_url: http://inseguro\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="base_url"):
+        load_providers(bad)
+
+    s = Settings(_env_file=None, providers_file=bad, outputs_dir=tmp_path)
+    monkeypatch.setattr(server, "get_settings", lambda: s)
+    server._build_app.cache_clear()
+    try:
+        import asyncio
+
+        out = asyncio.run(server.list_providers())
+        assert out.startswith("ERROR: Configuración inválida")
+    finally:
+        server._build_app.cache_clear()
+
+
+def test_mask_secrets():
+    register_secrets(["mi-clave-super-secreta-1234"])
+    assert "mi-clave-super-secreta" not in mask_secrets("falló con mi-clave-super-secreta-1234")
+    assert mask_secrets("Authorization: Bearer abcdef123") == "Authorization: Bearer ***"
+    assert mask_secrets("usa sk-ABCDEFGHIJKLMNOPQRST ya") == "usa sk-*** ya"
+    assert mask_secrets("https://x/v1?key=AIzaSyA0123456789012345678901") == "https://x/v1?key=***"
+
+
+def test_log_formatter_masks():
+    register_secrets(["fal-otra-clave-9999999999"])
+    rec = logging.LogRecord("t", logging.INFO, __file__, 1, "clave=%s", ("fal-otra-clave-9999999999",), None)
+    assert "fal-otra-clave" not in MaskingFormatter("%(message)s").format(rec)
+
+
+def test_no_print_in_src():
+    offenders = [p for p in (ROOT / "src").rglob("*.py") if "print(" in p.read_text(encoding="utf-8")]
+    assert offenders == []

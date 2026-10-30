@@ -2,84 +2,130 @@ import asyncio
 import json
 
 import httpx2
+import pytest
+from conftest import DEEPSEEK_KEY
 
 from megacerebro_mcp import server
 
 
-def completion(text, finish="stop"):
+def completion(text: str, finish: str = "stop", model: str = "deepseek-v4-pro") -> dict:
     return {
         "id": "x",
         "object": "chat.completion",
         "created": 0,
-        "model": "deepseek-v4-pro",
+        "model": model,
         "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": finish}],
-        "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
+        "usage": {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15},
     }
 
 
-async def test_ask_ok_with_system_and_default_model(app, llm):
+async def test_success_with_metadata(app, llm):
     llm.responses = [(200, completion("hola"))]
-    assert await server.ask_model("deepseek", "di hola", system="eres breve") == "hola"
+    out = await server.ask_model("deepseek", "di hola", system="eres breve")
+    assert out.startswith("hola")
+    assert "modelo: deepseek-v4-pro (deepseek)" in out
+    assert "tokens: 12 entrada / 3 salida" in out and "latencia:" in out
     req = llm.requests[-1]
     assert str(req.url) == "https://api.deepseek.com/chat/completions"
-    assert req.headers["authorization"] == "Bearer sk-test"
+    assert req.headers["authorization"] == f"Bearer {DEEPSEEK_KEY}"
     body = json.loads(req.read())
-    assert body["model"] == "deepseek-v4-pro" and body["messages"][0]["role"] == "system"
+    assert body["messages"][0] == {"role": "system", "content": "eres breve"}
+    assert body["max_tokens"] == app.cfg.defaults.max_tokens
 
 
-async def test_base_url_per_provider(app, llm):
-    llm.responses = [(200, completion("ok"))]
-    await server.ask_model("gemini", "x", model="gemini-4-argon")
+async def test_openai_uses_max_completion_tokens(app, llm):
+    llm.responses = [(200, completion("ok", model="gpt-6.1-sol"))]
+    await server.ask_model("openai", "x")
+    body = json.loads(llm.requests[-1].read())
+    assert "max_completion_tokens" in body and "max_tokens" not in body
+
+
+async def test_gemini_base_url_and_explicit_model(app, llm):
+    llm.responses = [(200, completion("ok", model="gemini-4-argon"))]
+    out = await server.ask_model("gemini", "x", model="gemini-4-argon")
     assert str(llm.requests[-1].url) == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    assert "gemini-4-argon (gemini)" in out
 
 
-async def test_retries_on_429_then_succeeds(app, llm):
-    llm.responses = [(429, {"error": {"message": "slow down"}}), (200, completion("ok"))]
-    assert await server.ask_model("deepseek", "x") == "ok"
-    assert len(llm.requests) == 2
-
-
-async def test_retries_on_5xx_until_exhausted(app, llm):
-    llm.responses = [(503, {"error": {"message": "down"}})]
-    out = await server.ask_model("deepseek", "x")
-    assert out.startswith("ERROR") and "503" in out
-    assert len(llm.requests) == app.settings.max_retries + 1
-
-
-async def test_no_retry_on_400(app, llm):
-    llm.responses = [(400, {"error": {"message": "bad"}})]
-    out = await server.ask_model("deepseek", "x")
-    assert out.startswith("ERROR") and "400" in out
-    assert len(llm.requests) == 1
-
-
-async def test_network_error_is_retried_and_reported(app, llm):
-    llm.responses = [httpx2.ConnectError("boom")]
-    assert (await server.ask_model("deepseek", "x")).startswith("ERROR")
-    assert len(llm.requests) == app.settings.max_retries + 1
+async def test_missing_key(app, llm):
+    out = await server.ask_model("xai", "x")
+    assert out == "ERROR: Falta XAI_API_KEY en .env (proveedor 'xai'). Añádela y reinicia el servidor (/mcp)."
+    assert llm.requests == []
 
 
 async def test_unknown_provider(app):
     out = await server.ask_model("mistral", "x")
-    assert out.startswith("ERROR") and "deepseek" in out
+    assert out.startswith("ERROR: Proveedor desconocido 'mistral'") and "deepseek" in out
 
 
-async def test_missing_key(app):
-    out = await server.ask_model("xai", "x")
-    assert out.startswith("ERROR") and "XAI_API_KEY" in out
+async def test_429_retries_then_succeeds(app, llm):
+    llm.responses = [(429, {"error": {"message": "slow down"}}), (200, completion("ok"))]
+    assert (await server.ask_model("deepseek", "x")).startswith("ok")
+    assert len(llm.requests) == 2
+
+
+async def test_429_exhausted_max_3_retries(app, llm):
+    llm.responses = [(429, {"error": {"message": "slow down"}})]
+    out = await server.ask_model("deepseek", "x")
+    assert out.startswith("ERROR: 429 en deepseek") and "tras 3 reintentos" in out
+    assert len(llm.requests) == 4  # 1 intento + 3 reintentos
+
+
+@pytest.mark.parametrize("status", [400, 401, 403])
+async def test_client_errors_not_retried(app, llm, status):
+    llm.responses = [(status, {"error": {"message": "nope"}})]
+    out = await server.ask_model("deepseek", "x")
+    assert out.startswith(f"ERROR: {status} en deepseek")
+    assert len(llm.requests) == 1
+
+
+async def test_401_message_is_actionable(app, llm):
+    llm.responses = [(401, {"error": {"message": "bad key"}})]
+    out = await server.ask_model("deepseek", "x")
+    assert out == ("ERROR: 401 en deepseek: clave rechazada. "
+                   "Revisa DEEPSEEK_API_KEY en .env y reinicia el servidor (/mcp).")
+
+
+async def test_5xx_retried_until_exhausted(app, llm):
+    llm.responses = [(503, {"error": {"message": "down"}})]
+    out = await server.ask_model("deepseek", "x")
+    assert out.startswith("ERROR: 503 en deepseek: fallo del proveedor tras 3 reintentos")
+    assert len(llm.requests) == 4
+
+
+async def test_timeout(app, llm):
+    llm.responses = [httpx2.ReadTimeout("timed out")]
+    out = await server.ask_model("deepseek", "x")
+    assert out.startswith("ERROR: Timeout en deepseek (120 s) tras 3 reintentos")
+    assert len(llm.requests) == 4
+
+
+async def test_network_error(app, llm):
+    llm.responses = [httpx2.ConnectError("boom")]
+    assert (await server.ask_model("deepseek", "x")).startswith("ERROR: Sin conexión con deepseek")
+
+
+async def test_key_never_appears_in_error(app, llm):
+    llm.responses = [(400, {"error": {"message": f"invalid request, your key {DEEPSEEK_KEY} is weird"}})]
+    out = await server.ask_model("deepseek", "x")
+    assert DEEPSEEK_KEY not in out and "***" in out
 
 
 async def test_truncation_notice(app, llm):
     llm.responses = [(200, completion("abc", finish="length"))]
-    assert "truncada" in await server.ask_model("deepseek", "x")
+    assert "truncada por max_tokens" in await server.ask_model("deepseek", "x")
 
 
-async def test_slow_call_returns_job_and_completes(app, monkeypatch):
-    app.settings.tool_deadline_s = 0.05
+async def test_slow_call_becomes_job_and_persists(app, monkeypatch):
+    app.cfg.defaults.tool_deadline_s = 0.05
 
-    async def slow(*a, **k):
+    class Slow:
+        def render(self) -> str:
+            return "respuesta lenta"
+
+    async def slow(*_a, **_k):
         await asyncio.sleep(0.2)
-        return "respuesta lenta"
+        return Slow()
 
     monkeypatch.setattr(app.router, "ask", slow)
     out = await server.ask_model("deepseek", "x")
@@ -90,7 +136,10 @@ async def test_slow_call_returns_job_and_completes(app, monkeypatch):
     await asyncio.sleep(0.3)
     done = await server.job_status(job_id)
     assert done.startswith("COMPLETADO") and "respuesta lenta" in done
+    saved = json.loads((app.settings.outputs_dir / "jobs.json").read_text(encoding="utf-8"))
+    assert saved[0]["job_id"] == job_id and saved[0]["status"] == "COMPLETADO"
 
 
 async def test_job_status_unknown(app):
-    assert (await server.job_status("nope")).startswith("ERROR")
+    out = await server.job_status("nope")
+    assert out.startswith("ERROR: job_id desconocido") and "list_jobs" in out

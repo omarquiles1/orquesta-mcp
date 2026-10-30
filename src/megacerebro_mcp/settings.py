@@ -1,20 +1,23 @@
-"""Configuración: claves desde .env (pydantic-settings) y proveedores desde YAML."""
+"""Configuración: claves desde .env (pydantic-settings); proveedores y límites desde YAML."""
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import yaml
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field, PositiveFloat, PositiveInt, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _key(env: str):
+def _key(env: str) -> Any:
     return Field(default=None, validation_alias=AliasChoices(env, env.lower()))
 
 
 class Settings(BaseSettings):
+    """Secretos y rutas. Los límites viven en config/providers.yaml."""
+
     model_config = SettingsConfigDict(
         env_file=ROOT / ".env",
         env_file_encoding="utf-8",
@@ -34,16 +37,27 @@ class Settings(BaseSettings):
     log_file: Path = ROOT / "logs" / "megacerebro.log"
     log_level: str = "INFO"
 
-    # Límite duro de espera de cada herramienta; pasado esto, devuelve job_id.
-    tool_deadline_s: float = 22.0
-    # Timeout HTTP por llamada (las que siguen en segundo plano pueden durar más).
-    request_timeout_s: float = 180.0
-    max_retries: int = 4
-    retry_base_s: float = 0.5
-
     def key(self, env_name: str) -> str | None:
         value = getattr(self, env_name.lower(), None)
-        return value.strip() if value and value.strip() else None
+        return value.strip() if isinstance(value, str) and value.strip() else None
+
+    def secrets(self) -> list[str]:
+        """Valores de todas las claves presentes (para enmascararlas en logs y errores)."""
+        names = ("deepseek_api_key", "openai_api_key", "xai_api_key", "gemini_api_key", "fal_key")
+        return [v for v in (self.key(n) for n in names) if v]
+
+
+class Price(BaseModel):
+    input: float = Field(ge=0)
+    output: float = Field(ge=0)
+
+
+class Defaults(BaseModel):
+    max_tokens: PositiveInt = 4096
+    timeout_s: PositiveFloat = 120
+    tool_deadline_s: PositiveFloat = 22
+    max_retries: int = Field(default=3, ge=0, le=10)
+    retry_base_s: float = Field(default=0.5, ge=0)
 
 
 class Provider(BaseModel):
@@ -51,12 +65,38 @@ class Provider(BaseModel):
     api_key_env: str
     default_model: str
     models: list[str] = []
+    timeout_s: PositiveFloat | None = None
+    max_tokens: PositiveInt | None = None
+    max_tokens_param: str = "max_tokens"
+    pricing: dict[str, Price] = {}
+
+    @field_validator("base_url")
+    @classmethod
+    def _https(cls, v: str) -> str:
+        if not v.startswith("https://"):
+            raise ValueError("base_url debe empezar por https://")
+        return v
+
+    @field_validator("max_tokens_param")
+    @classmethod
+    def _param(cls, v: str) -> str:
+        if v not in ("max_tokens", "max_completion_tokens"):
+            raise ValueError("max_tokens_param debe ser max_tokens o max_completion_tokens")
+        return v
 
 
 class DocumentsConfig(BaseModel):
     api_key_env: str = "GEMINI_API_KEY"
     model: str
-    inline_max_mb: float = 15
+    timeout_s: PositiveFloat = 180
+    max_file_mb: PositiveFloat = 50
+    inline_max_mb: PositiveFloat = 15
+    allowed_dirs: list[Path] = Field(min_length=1)
+
+    @field_validator("allowed_dirs")
+    @classmethod
+    def _resolve(cls, v: list[Path]) -> list[Path]:
+        return [Path(p).expanduser().resolve() for p in v]
 
 
 class ImagesConfig(BaseModel):
@@ -64,17 +104,34 @@ class ImagesConfig(BaseModel):
     queue_url: str = "https://queue.fal.run"
     default_model: str
     models: list[str] = []
+    timeout_s: PositiveFloat = 10
+    max_images_per_session: int = Field(default=20, ge=0)
+    pricing: dict[str, float] = {}
 
 
 class ProvidersConfig(BaseModel):
-    providers: dict[str, Provider]
+    defaults: Defaults = Defaults()
+    providers: dict[str, Provider] = Field(min_length=1)
     documents: DocumentsConfig
     images: ImagesConfig
 
 
+class ConfigError(Exception):
+    """config/providers.yaml ausente o inválido."""
+
+
 def load_providers(path: Path) -> ProvidersConfig:
-    with open(path, encoding="utf-8") as f:
-        return ProvidersConfig.model_validate(yaml.safe_load(f))
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+        return ProvidersConfig.model_validate(data)
+    except FileNotFoundError as e:
+        raise ConfigError(f"No existe {path}") from e
+    except yaml.YAMLError as e:
+        raise ConfigError(f"YAML mal formado en {path}: {e}") from e
+    except ValidationError as e:
+        problems = "; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors())
+        raise ConfigError(f"Configuración inválida en {path.name}: {problems}") from e
 
 
 @lru_cache
