@@ -109,11 +109,24 @@ class ImagesConfig(BaseModel):
     pricing: dict[str, float] = {}
 
 
+class CerebroConfig(BaseModel):
+    # validate_default: sin ella la ruta por defecto quedaría relativa al directorio de trabajo.
+    dir: Path = Field(default=Path("conocimiento"), validate_default=True)
+    max_chars: PositiveInt = 12000          # tope de texto que devuelve cerebro_leer
+
+    @field_validator("dir")
+    @classmethod
+    def _resolve(cls, v: Path) -> Path:
+        p = Path(v).expanduser()
+        return (p if p.is_absolute() else ROOT / p).resolve()
+
+
 class ProvidersConfig(BaseModel):
     defaults: Defaults = Defaults()
     providers: dict[str, Provider] = Field(min_length=1)
     documents: DocumentsConfig
     images: ImagesConfig
+    cerebro: CerebroConfig = CerebroConfig()
 
 
 class ConfigError(Exception):

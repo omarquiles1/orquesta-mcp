@@ -28,10 +28,11 @@ from pathlib import Path
 
 DIR_DEFECTO = Path(__file__).resolve().parents[2] / "conocimiento"
 
-_STOP = set(
+_PALABRAS_VACIAS = (
     "a al algo como con cual cuando de del el en es esta este esto la las lo los mas no o para pero por que "
-    "se si sin sobre su sus un una uno y ya the of to and in is for".split()
+    "se si sin sobre su sus un una uno y ya the of to and in is for"
 )
+_STOP = set(_PALABRAS_VACIAS.split())
 
 
 class CerebroError(ValueError):
@@ -94,8 +95,8 @@ def parsear(texto: str, origen: str = "?") -> Pilar:
     pid, presumen, usadas = _cabecera(lineas[1:], origen)
     pilar = Pilar(pid, lineas[0][2:].strip(), presumen)
     resto = lineas[1 + usadas:]
-    inicios = [i for i, l in enumerate(resto) if l.startswith("## ")]
-    if any(l.strip() for l in resto[: inicios[0] if inicios else len(resto)]):
+    inicios = [i for i, ln in enumerate(resto) if ln.startswith("## ")]
+    if any(ln.strip() for ln in resto[: inicios[0] if inicios else len(resto)]):
         raise CerebroError(f"{origen}: hay texto entre la cabecera del pilar y el primer '## '")
     for n, ini in enumerate(inicios):
         fin = inicios[n + 1] if n + 1 < len(inicios) else len(resto)
@@ -223,7 +224,8 @@ class Cerebro:
             return f"Sin resultados para '{consulta}'. Usa cerebro_indice para ver los temas."
         salida = []
         for t, s in res:
-            lineas = [l.strip() for l in t.cuerpo.splitlines() if q & set(palabras(l))]
-            extracto = "\n".join(f"    {l[:160]}" for l in lineas[:2])
-            salida.append(f"{t.ref} · {t.titulo} — {t.resumen} (puntuación {s:.1f})" + (f"\n{extracto}" if extracto else ""))
+            lineas = [ln.strip() for ln in t.cuerpo.splitlines() if q & set(palabras(ln))]
+            extracto = "\n".join(f"    {ln[:160]}" for ln in lineas[:2])
+            cabeza = f"{t.ref} · {t.titulo} — {t.resumen} (puntuación {s:.1f})"
+            salida.append(cabeza + (f"\n{extracto}" if extracto else ""))
         return "\n".join(salida) + "\n(Lee el tema completo con cerebro_leer('<pilar/tema>').)"

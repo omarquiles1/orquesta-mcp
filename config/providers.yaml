@@ -82,3 +82,10 @@ images:
   max_images_per_session: 20
   pricing:                  # USD por imagen de ~1 MP (schnell: 0,003 $/MP)
     fal-ai/flux/schnell: 0.003
+
+# Cerebro: base de conocimiento local en markdown (sin red ni modelos). `dir` es relativa a la raíz
+# del repo o absoluta (admite ~). JARVIS lee de aquí las guías de sus agentes: sus cambios no se
+# fusionan solos nunca.
+cerebro:
+  dir: conocimiento
+  max_chars: 12000          # tope de caracteres que devuelve cerebro_leer

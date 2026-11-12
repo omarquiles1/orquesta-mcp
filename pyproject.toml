@@ -1,6 +1,6 @@
 [project]
 name = "megacerebro-mcp"
-version = "0.2.0"
+version = "0.3.0"
 description = "Servidor MCP (stdio) que da a Claude Code acceso a otros modelos: DeepSeek, OpenAI, xAI, Gemini y fal.ai"
 authors = [
     { name = "Omar", email = "quilesgo05@gmail.com" }

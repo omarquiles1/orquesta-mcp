@@ -8,9 +8,11 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
+from .cerebro import Cerebro, CerebroError
 from .documents import DocumentAnalyzer
 from .images import FalClient
 from .jobs import JobRecord, JobStore
@@ -25,7 +27,8 @@ mcp = MCPServer(
     "megacerebro",
     instructions=(
         "Caja de herramientas para consultar otros modelos (DeepSeek, OpenAI, xAI, Gemini), analizar "
-        "documentos locales con Gemini y generar imágenes con fal.ai. Tú decides qué usar; el servidor solo "
+        "documentos locales con Gemini, generar imágenes con fal.ai y consultar el cerebro (base de "
+        "conocimiento local: cerebro_indice, cerebro_leer, cerebro_buscar). Tú decides qué usar; el servidor solo "
         "ejecuta. Ninguna herramienta bloquea más de ~25 s: si la respuesta es 'PENDIENTE job_id=…', consulta "
         "después con job_status. Los errores llegan como texto que empieza por 'ERROR' e indican qué hacer."
     ),
@@ -267,6 +270,76 @@ async def list_providers() -> str:
         return "\n".join(lines)
 
     return await _safe(run)
+
+
+_cerebros: dict[Path, Cerebro] = {}
+
+
+def get_cerebro() -> Cerebro:
+    """Un Cerebro por carpeta configurada; se recarga solo si cambia algún archivo."""
+    carpeta = get_app().cfg.cerebro.dir
+    if carpeta not in _cerebros:
+        _cerebros[carpeta] = Cerebro(carpeta)
+    return _cerebros[carpeta]
+
+
+async def _cerebro_safe(fn: Callable[[Cerebro], str]) -> str:
+    async def run() -> str:
+        try:
+            return fn(get_cerebro())
+        except CerebroError as e:
+            raise ToolError(f"cerebro: {e}") from e
+
+    return await _safe(run)
+
+
+@mcp.tool()
+async def cerebro_indice(con_resumen: bool = False) -> str:
+    """Índice de la base de conocimiento local (pilares y temas), sin red ni coste.
+
+    Cuándo usarla: antes de leer nada del cerebro, para ver qué hay y elegir el tema concreto.
+    Con con_resumen=true añade una línea de resumen por tema (más largo).
+
+    Devuelve: una línea por pilar '[id] Título — resumen' y debajo sus temas.
+    """
+    return await _cerebro_safe(lambda c: c.indice(con_resumen))
+
+
+@mcp.tool()
+async def cerebro_leer(ref: str) -> str:
+    """Lee un tema (o el índice de un pilar) de la base de conocimiento local.
+
+    Cuándo usarla: ya sabes qué tema necesitas (por cerebro_indice o cerebro_buscar).
+    Cuándo NO: para leer el pilar entero tema a tema; elige solo el que haga falta.
+
+    Args:
+        ref: 'pilar/tema' (p. ej. 'guias/implementar'), el id del tema, el de un pilar o su título.
+
+    Devuelve: el texto del tema, recortado a cerebro.max_chars; si ref es un pilar, la lista de
+    sus temas. Si no existe, 'ERROR: …' con los temas más parecidos.
+    """
+    def leer(c: Cerebro) -> str:
+        texto = c.leer(ref)
+        tope = get_app().cfg.cerebro.max_chars
+        return texto if len(texto) <= tope else texto[:tope] + f"\n[… recortado a {tope} caracteres]"
+
+    return await _cerebro_safe(leer)
+
+
+@mcp.tool()
+async def cerebro_buscar(consulta: str, maximo: int = 3) -> str:
+    """Busca por palabras (BM25, sin tildes ni mayúsculas) en la base de conocimiento local.
+
+    Cuándo usarla: no sabes en qué tema está algo. Después lee el tema con cerebro_leer.
+
+    Args:
+        consulta: palabras clave.
+        maximo: número de temas a devolver (1-10).
+
+    Devuelve: una línea por tema con su referencia, resumen y puntuación, más hasta dos líneas
+    del cuerpo que contienen las palabras.
+    """
+    return await _cerebro_safe(lambda c: c.buscar(consulta, maximo))
 
 
 def main() -> None:
