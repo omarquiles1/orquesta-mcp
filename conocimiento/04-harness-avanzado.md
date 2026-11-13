@@ -29,4 +29,4 @@ resumen: Estándar abierto para conectar agentes con herramientas y datos extern
 - Alta en Claude Code: `claude mcp add <nombre> -- <comando>`; o en `.mcp.json` del proyecto.
 - Buenas herramientas MCP: descripción que diga para qué sirve y cuándo NO usarla, errores en texto claro, respuestas cortas, sin bloqueos largos (job_id para lo lento).
 - Coste: la definición de cada herramienta ocupa contexto en cada sesión; pocas herramientas bien descritas > muchas.
-- Ejemplo propio: megacerebro-mcp (ask_model, analyze_documents, imágenes, y este cerebro: cerebro_indice/leer/buscar).
+- Ejemplo propio: orquesta-mcp (ask_model, analyze_documents, imágenes, y este cerebro: cerebro_indice/leer/buscar).

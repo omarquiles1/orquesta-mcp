@@ -1,4 +1,4 @@
-# Configuración de megacerebro-mcp. Aquí NUNCA van claves: solo el nombre de la variable de
+# Configuración de orquesta-mcp. Aquí NUNCA van claves: solo el nombre de la variable de
 # entorno (api_key_env) que las contiene en .env.
 #
 # Fuentes comprobadas el 2026-10-30:

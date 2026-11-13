@@ -1,4 +1,4 @@
-# megacerebro-mcp
+# orquesta-mcp
 
 Servidor MCP en Python 3.12 (uv, SDK `mcp` 2.x → `MCPServer`, antes FastMCP) que expone a Claude
 Code llamadas a DeepSeek, OpenAI, xAI y Gemini (un único `AsyncOpenAI` con `base_url`), análisis de
@@ -25,7 +25,7 @@ Reglas que no se pueden romper:
 - Los tests no tocan la red. openai 3.x y google-genai 2.x usan `httpx2`, no `httpx`, así que
   para ellos se usa `httpx2.MockTransport` o un cliente falso. respx solo sirve para fal.
 
-Forma de trabajar: este repo (`omarquiles1/megacerebro-mcp`, rama `main`) es la base de todas las
+Forma de trabajar: este repo (`omarquiles1/orquesta-mcp`, rama `main`) es la base de todas las
 mejoras. Antes de cambiar nada, haz `git pull`. Después de cada mejora verificada:
 1. Actualiza `docs/estado.html`: las secciones afectadas, la cabecera de estado y una fila nueva en
    el historial.

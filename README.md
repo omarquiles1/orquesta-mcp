@@ -1,4 +1,4 @@
-# megacerebro-mcp
+# orquesta-mcp
 
 Servidor MCP (stdio) que da a Claude Code acceso a otros modelos. **Claude es el único
 orquestador**: el servidor no decide nada, solo ejecuta llamadas a DeepSeek, OpenAI, xAI y
