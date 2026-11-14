@@ -1,0 +1,55 @@
+name: ci
+
+# Tests propios y, si pasan, petición de validación al banco de hardware-ia (ecosistema de 3 repos).
+# El resultado vuelve a JARVIS, que lo registra y marca el commit con el check `ecosistema/hardware-ia`.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - run: uv run pytest -q
+      - run: uv run ruff check
+
+  pedir-validacion:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.ECOSISTEMA_TOKEN }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      PR: ${{ github.event.pull_request.number || '' }}
+    steps:
+      - name: Sin ECOSISTEMA_TOKEN no hay validación remota
+        if: env.GH_TOKEN == ''
+        run: echo "::warning::Falta el secret ECOSISTEMA_TOKEN; valida en local con 'python ecosistema.py validar orquesta-mcp' desde JARVIS."
+      - name: Marcar el commit como pendiente de validación
+        if: env.GH_TOKEN != ''
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/statuses/$SHA" \
+            -f state=pending -f context=ecosistema/hardware-ia -f description="Esperando al banco de hardware-ia"
+      - name: Pedir la validación a hardware-ia (tarea_v1)
+        if: env.GH_TOKEN != ''
+        run: |
+          ID="$(date -u +%Y%m%dt%H%M%S)-validar-$(openssl rand -hex 3)"
+          jq -n --arg id "$ID" --arg sha "$SHA" --arg pr "$PR" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
+            event_type: "validar",
+            client_payload: {tarea: {
+              version: "tarea_v1", task_id: $id, parent_id: null,
+              source_repo: "orquesta-mcp", target_repo: "hardware-ia", action: "validar",
+              payload: ({repo: "orquesta-mcp"} + (if $pr == "" then {} else {pr: ($pr | tonumber)} end)),
+              status: "pendiente", metrics: {}, resultado: null, logs: null, ref: $sha,
+              equipo: "github-actions", timestamp: $ts}}}' > dispatch.json
+          gh api -X POST repos/omarquiles1/hardware-ia/dispatches --input dispatch.json
+          echo "Tarea $ID enviada a hardware-ia para $SHA"

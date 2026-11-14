@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "omarquiles1/jarvis/protocolo/tarea_v1",
+  "title": "Tarea v1 (contrato entre JARVIS, orquesta-mcp y hardware-ia)",
+  "description": "Una tarea = un encargo entre repos y su resultado. El original vive en jarvis/protocolo/; orquesta-mcp y hardware-ia guardan una copia idéntica (lo comprueba `python ecosistema.py contrato`). El mismo task_id viaja por todo el flujo y su estado se va actualizando: pendiente -> en_curso -> completada | aprobada | rechazada | error.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "task_id", "source_repo", "target_repo", "action", "payload", "status", "metrics", "timestamp"],
+  "properties": {
+    "version": {"const": "tarea_v1"},
+    "task_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{5,63}$", "description": "Único. Formato recomendado: AAAAMMDDThhmmss-<acción>-<6 hex>."},
+    "parent_id": {"type": ["string", "null"], "description": "Tarea que originó esta (p. ej. la validación de un cambio pedido por JARVIS)."},
+    "source_repo": {"type": "string", "enum": ["jarvis", "orquesta-mcp", "hardware-ia"]},
+    "target_repo": {"type": "string", "enum": ["jarvis", "orquesta-mcp", "hardware-ia"]},
+    "action": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$", "description": "orquesta-mcp: nombre de la herramienta MCP (cerebro_buscar, list_providers...). hardware-ia: validar."},
+    "payload": {"type": "object", "description": "Argumentos de la acción. Para validar: {repo, ref, pr?}. Nunca secretos."},
+    "status": {"type": "string", "enum": ["pendiente", "en_curso", "completada", "aprobada", "rechazada", "error"]},
+    "metrics": {"type": "object", "description": "Números con unidad en el nombre: init_s, latencia_s, tests_pasados, memoria_pico_mb, energia_j..."},
+    "resultado": {"type": ["string", "null"], "description": "Salida legible de la acción (recortada a 4000 caracteres)."},
+    "logs": {"type": ["string", "null"], "description": "Últimas líneas útiles si algo falló (recortadas a 4000 caracteres)."},
+    "ref": {"type": ["string", "null"], "description": "Commit evaluado (sha completo o corto), si aplica."},
+    "equipo": {"type": ["string", "null"], "description": "Dónde se ejecutó: nombre del equipo o github-actions."},
+    "timestamp": {"type": "string", "description": "Última actualización, ISO 8601 en UTC (…Z)."}
+  }
+}
