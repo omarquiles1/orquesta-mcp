@@ -1,0 +1,62 @@
+{
+  "id": "jarvis-investigar",
+  "name": "Investigar un proyecto",
+  "version": "1.0.0",
+  "status": "promoted",
+  "description": "Cómo proponer de 3 a 5 mejoras útiles y comprobables para un proyecto de Omar, con inspiración real.",
+  "author": "Omar Quiles (contenido) · JARVIS/Claude (formato)",
+  "created": "2026-11-15",
+  "last_validated": "2026-11-15",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-15",
+      "change": "Migrada de conocimiento/07-guias-jarvis.md (guias/investigar), confirmada por Omar el 13/11/2026."
+    }
+  ],
+  "inputs": {
+    "proyecto": "nombre",
+    "ideas_previas": "lista"
+  },
+  "outputs": {
+    "ideas": "ESQUEMA_IDEAS de JARVIS"
+  },
+  "preconditions": [
+    "el proyecto está en este equipo",
+    "solo lectura"
+  ],
+  "postconditions": [
+    "ninguna idea repite una previa"
+  ],
+  "mcp_tools": [],
+  "applies_to": {
+    "repos": [
+      "*"
+    ],
+    "languages": [
+      "*"
+    ],
+    "frameworks": [
+      "*"
+    ],
+    "task_types": [
+      "investigar"
+    ]
+  },
+  "risk_level": "trivial",
+  "trigger": "always",
+  "acceptance_criteria": [
+    "3-5 ideas con criterio verificable",
+    "al menos dos de esfuerzo ≤ 2"
+  ],
+  "verification": [
+    "el JSON cumple ESQUEMA_IDEAS",
+    "cada repo de inspiración se abrió con gh repo view"
+  ],
+  "requires": {
+    "bins": [
+      "git"
+    ],
+    "env": []
+  }
+}

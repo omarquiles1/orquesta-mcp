@@ -123,12 +123,23 @@ class CerebroConfig(BaseModel):
         return (p if p.is_absolute() else ROOT / p).resolve()
 
 
+class SkillsConfig(BaseModel):
+    dir: Path = Field(default=Path("skills"), validate_default=True)
+
+    @field_validator("dir")
+    @classmethod
+    def _resolve(cls, v: Path) -> Path:
+        p = Path(v).expanduser()
+        return (p if p.is_absolute() else ROOT / p).resolve()
+
+
 class ProvidersConfig(BaseModel):
     defaults: Defaults = Defaults()
     providers: dict[str, Provider] = Field(min_length=1)
     documents: DocumentsConfig
     images: ImagesConfig
     cerebro: CerebroConfig = CerebroConfig()
+    skills: SkillsConfig = SkillsConfig()
 
 
 class ConfigError(Exception):

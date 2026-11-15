@@ -1,0 +1,59 @@
+{
+  "id": "jarvis-revisar",
+  "name": "Revisar un diff",
+  "version": "1.0.0",
+  "status": "promoted",
+  "description": "Qué mira el revisor independiente antes de aprobar una fusión, con evidencia citada.",
+  "author": "Omar Quiles (contenido) · JARVIS/Claude (formato)",
+  "created": "2026-11-15",
+  "last_validated": "2026-11-15",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-15",
+      "change": "Migrada de conocimiento/07-guias-jarvis.md (guias/revisar), confirmada por Omar el 13/11/2026."
+    }
+  ],
+  "inputs": {
+    "paquete": "evidencia de revision.paquete()"
+  },
+  "outputs": {
+    "veredicto": "revision.ESQUEMA"
+  },
+  "preconditions": [
+    "no ha escrito el código",
+    "no ve el razonamiento del implementador"
+  ],
+  "postconditions": [
+    "veredicto con evidence_cited"
+  ],
+  "mcp_tools": [],
+  "applies_to": {
+    "repos": [
+      "*"
+    ],
+    "languages": [
+      "*"
+    ],
+    "frameworks": [
+      "*"
+    ],
+    "task_types": [
+      "revisar"
+    ]
+  },
+  "risk_level": "trivial",
+  "trigger": "always",
+  "acceptance_criteria": [
+    "cada problema con archivo y línea o comando"
+  ],
+  "verification": [
+    "revision.juzgar() sobre el veredicto"
+  ],
+  "requires": {
+    "bins": [
+      "git"
+    ],
+    "env": []
+  }
+}

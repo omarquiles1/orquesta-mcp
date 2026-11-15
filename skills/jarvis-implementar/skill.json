@@ -1,0 +1,61 @@
+{
+  "id": "jarvis-implementar",
+  "name": "Implementar una idea",
+  "version": "1.0.0",
+  "status": "promoted",
+  "description": "Checklist de implementación segura y mínima en un proyecto de Omar, con tests y resumen honesto.",
+  "author": "Omar Quiles (contenido) · JARVIS/Claude (formato)",
+  "created": "2026-11-15",
+  "last_validated": "2026-11-15",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-15",
+      "change": "Migrada de conocimiento/07-guias-jarvis.md (guias/implementar), confirmada por Omar el 13/11/2026."
+    }
+  ],
+  "inputs": {
+    "idea": "problema, propuesta, criterio, primer paso"
+  },
+  "outputs": {
+    "cambio": "ESQUEMA_IMPLEMENTACION"
+  },
+  "preconditions": [
+    "tests verdes en la línea base",
+    "worktree aislado"
+  ],
+  "postconditions": [
+    "tests verdes",
+    "sin commits ni push del agente"
+  ],
+  "mcp_tools": [],
+  "applies_to": {
+    "repos": [
+      "*"
+    ],
+    "languages": [
+      "*"
+    ],
+    "frameworks": [
+      "*"
+    ],
+    "task_types": [
+      "implementar"
+    ]
+  },
+  "risk_level": "routine",
+  "trigger": "always",
+  "acceptance_criteria": [
+    "el criterio de aceptación tiene un test que lo demuestra"
+  ],
+  "verification": [
+    "comando test del runtime.json (o pytest) en verde",
+    "revisor independiente"
+  ],
+  "requires": {
+    "bins": [
+      "git"
+    ],
+    "env": []
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "id": "buscar-antes-de-construir",
+  "name": "Buscar lo que ya existe antes de construir",
+  "version": "1.0.0",
+  "status": "draft",
+  "description": "Antes de escribir una utilidad nueva: buscar en el repo, en PyPI/npm, MCP, skills y GitHub, y decidir adoptar, extender o construir.",
+  "author": "Omar Quiles (contenido) · JARVIS/Claude (formato)",
+  "created": "2026-11-15",
+  "last_validated": null,
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-15",
+      "change": "Nueva, adaptada de ECC (skill search-first, MIT)."
+    }
+  ],
+  "inputs": {},
+  "outputs": {},
+  "preconditions": [],
+  "postconditions": [],
+  "mcp_tools": [],
+  "applies_to": {
+    "repos": [
+      "*"
+    ],
+    "languages": [
+      "*"
+    ],
+    "frameworks": [
+      "*"
+    ],
+    "task_types": [
+      "investigar",
+      "implementar"
+    ]
+  },
+  "risk_level": "trivial",
+  "trigger": "on_match",
+  "acceptance_criteria": [
+    "la propuesta cita lo que encontró y por qué decide así"
+  ],
+  "verification": [
+    "repos citados abiertos con gh repo view"
+  ],
+  "requires": {
+    "bins": [
+      "gh"
+    ],
+    "env": []
+  }
+}

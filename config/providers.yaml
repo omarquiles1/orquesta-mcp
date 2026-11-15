@@ -90,3 +90,7 @@ images:
 cerebro:
   dir: conocimiento
   max_chars: 12000          # tope de caracteres que devuelve cerebro_leer
+
+# Registro de skills (skills/<id>/SKILL.md + skill.json): skills_buscar y skills_leer.
+skills:
+  dir: skills

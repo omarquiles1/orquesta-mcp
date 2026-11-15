@@ -21,6 +21,8 @@ from .log import register_secrets, setup_logging
 from .providers import LLMRouter
 from .retry import ToolError, format_error
 from .settings import ConfigError, ProvidersConfig, Settings, get_settings, load_providers
+from .skills import MAXIMO as SKILLS_MAX
+from .skills import Registro, SkillError
 
 log = logging.getLogger("megacerebro")
 
@@ -30,7 +32,8 @@ mcp = MCPServer(
         "Caja de herramientas para consultar otros modelos (DeepSeek, OpenAI, xAI, Gemini), analizar "
         "documentos locales con Gemini, generar imágenes con fal.ai y consultar el cerebro (base de "
         "conocimiento local: cerebro_indice, cerebro_leer, cerebro_buscar). Tú decides qué usar; el servidor solo "
-        "ejecuta. consumo muestra lo gastado en otros modelos (sin coste). "
+        "ejecuta. consumo muestra lo gastado en otros modelos (sin coste). skills_buscar/skills_leer: "
+        "registro de skills (como mucho 5 por tarea, sin borradores ni obsoletas). "
         "Ninguna herramienta bloquea más de ~25 s: si la respuesta es 'PENDIENTE job_id=…', consulta "
         "después con job_status. Los errores llegan como texto que empieza por 'ERROR' e indican qué hacer."
     ),
@@ -318,6 +321,67 @@ async def consumo(dias: int = 30) -> str:
     async def run() -> str:
         app = get_app()
         return app.gasto.resumen(max(1, int(dias)), app.cfg.defaults.presupuesto_diario_usd)
+
+    return await _safe(run)
+
+
+_registros: dict[Path, tuple[float, Registro]] = {}
+
+
+def get_skills() -> Registro:
+    """Un registro por carpeta; se recarga si cambia algún archivo de skills/."""
+    carpeta = get_app().cfg.skills.dir
+    marca = max((p.stat().st_mtime for p in carpeta.rglob("*") if p.is_file()), default=0.0)
+    previo = _registros.get(carpeta)
+    if previo is None or previo[0] != marca:
+        _registros[carpeta] = (marca, Registro(carpeta))
+    return _registros[carpeta][1]
+
+
+@mcp.tool()
+async def skills_buscar(consulta: str, repo: str | None = None, lenguaje: str | None = None,
+                        tipo_tarea: str | None = None, riesgo: str | None = None, maximo: int = SKILLS_MAX) -> str:
+    """Busca en el registro de skills (skills/<id>/SKILL.md + skill.json) las que sirven para una tarea.
+    Sin red ni coste.
+
+    Cuándo usarla: antes de investigar, implementar, corregir o revisar, para cargar solo el
+    procedimiento que aplica (en vez de instrucciones largas fijas).
+    Cuándo NO: para conocimiento general (usa cerebro_buscar).
+
+    Args:
+        consulta: la tarea en una frase (p. ej. el título y el problema de la idea).
+        repo, lenguaje, tipo_tarea: filtros (tipo_tarea: investigar | implementar | corregir | revisar…).
+        riesgo: trivial | routine | ambiguous | high_risk; descarta skills de más riesgo que la tarea.
+        maximo: como mucho 5.
+
+    Devuelve: skill://id/versión, estado, riesgo y descripción de cada una (promoted primero), las
+    descartadas con motivo (p. ej. falta un binario en este equipo) o «Ninguna skill relevante».
+    Nunca devuelve skills draft ni deprecated.
+    """
+    async def run() -> str:
+        if riesgo and riesgo not in ("trivial", "routine", "ambiguous", "high_risk"):
+            raise ToolError("riesgo debe ser trivial, routine, ambiguous o high_risk")
+        return get_skills().texto_busqueda(consulta, repo, lenguaje, tipo_tarea, riesgo, maximo)
+
+    return await _safe(run)
+
+
+@mcp.tool()
+async def skills_leer(skill_id: str) -> str:
+    """Lee una skill completa: instrucciones y contrato (entradas, salidas, precondiciones, verificación).
+    Sin red ni coste.
+
+    Cuándo usarla: después de skills_buscar, para la skill que vas a aplicar.
+    Cuándo NO: para buscar (usa skills_buscar).
+
+    Args:
+        skill_id: id o URI (p. ej. jarvis-implementar o skill://jarvis-implementar/1.0.0).
+    """
+    async def run() -> str:
+        try:
+            return get_skills().leer(skill_id)
+        except SkillError as e:
+            raise ToolError(str(e)) from e
 
     return await _safe(run)
 
