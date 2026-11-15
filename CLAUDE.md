@@ -37,3 +37,27 @@ Comandos: `uv sync`, `uv run pytest`, `uv run ruff check` (ambos deben pasar lim
 `uv run python scripts/smoke_test.py` (este último gasta créditos). uv está en
 `%APPDATA%\Python\Python312\Scripts\uv.exe` y no en el PATH. En los heredocs de bash, `\\` se
 convierte en `\`: para textos con barras invertidas usa la herramienta Write.
+
+## Ecosistema de 3 repos (desde el 14/11/2026)
+Este repo es el **cerebro** de un ecosistema con dos piezas más; los tres comparten el contrato
+`protocolo/tarea_v1.schema.json` (copia idéntica del original de JARVIS) y no comparten código.
+
+| Repo | Papel | Cómo se habla con él |
+|---|---|---|
+| `omarquiles1/jarvis` | Orquestador: despacha tareas, registra resultados (`ecosistema/registro/`) y decide | `python ecosistema.py …` en su carpeta (hermana de esta: `../JARVIS`) |
+| **`omarquiles1/orquesta-mcp`** (este) | Cerebro: herramientas MCP (modelos, documentos, imágenes, `cerebro_*`) | Protocolo MCP por stdio: `uv run megacerebro-mcp`. JARVIS es un cliente MCP más, como Claude Code |
+| `omarquiles1/hardware-ia` | Banco de validación: instala un commit aislado, pasa los tests y mide arranque, latencia, memoria y energía | `04-banco-validacion/validar.py` en `../HARDWARE-IA`, o `validar.yml` en GitHub |
+
+- **Regla: ninguna funcionalidad de orquesta-mcp está cerrada hasta que JARVIS registra el informe
+  `aprobada` de hardware-ia para ese commit.** Compruébalo con `python ../JARVIS/ecosistema.py cerrada
+  orquesta-mcp <sha>` (en GitHub: el check `ecosistema/hardware-ia` del commit o PR). Si sale
+  `rechazada`, los motivos (tests, umbrales de `hardware-ia/04-banco-validacion/umbrales.json`) dicen qué arreglar.
+- Validar en local antes de dar algo por hecho: `python ../JARVIS/ecosistema.py validar orquesta-mcp` (valida
+  el último commit, no los cambios sin confirmar).
+- En GitHub es automático: `ci.yml` pasa los tests y, si van bien, envía la tarea a hardware-ia
+  (`repository_dispatch` con el secret `ECOSISTEMA_TOKEN`); el resultado vuelve a JARVIS, que comenta el PR.
+- El banco llama de verdad a `list_providers`, `cerebro_indice` y `cerebro_buscar` (no gastan créditos)
+  y exige 9 herramientas, arranque < 15 s, latencia < 2 s y memoria < 400 MB. Si añades o renombras
+  herramientas, actualiza `umbrales.json` de hardware-ia en el mismo cambio.
+- Si cambias el contrato, cámbialo primero en JARVIS y copia el archivo aquí y en hardware-ia
+  (`python ../JARVIS/ecosistema.py contrato` debe dar OK en los tres).
