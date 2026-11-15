@@ -36,7 +36,9 @@ resumen: Checklist de implementación segura en un proyecto de Omar.
 3. Traduce el criterio de aceptación a un test que falle.
 4. Cambio mínimo que lo ponga en verde; nada fuera del alcance.
 5. Toda la suite en verde (pytest; matlab -batch para test_*.m).
-6. Resumen honesto: qué se hizo, cómo probarlo, qué queda pendiente. Lo no comprobado se dice.
+6. Antes de dar por hecho: repasa tu diff (`git diff`) buscando cambios no pedidos, secretos y errores tragados (ecc/ecc-verificacion).
+7. Resumen honesto: qué se hizo, cómo probarlo, qué queda pendiente. Lo no comprobado se dice.
+8. Si descubriste algo no obvio y reutilizable del proyecto, devuélvelo en `leccion` (disparador + acción).
 
 ## Revisar un diff
 id: revisar
@@ -46,7 +48,9 @@ resumen: Qué mira el revisor independiente antes de aprobar una fusión.
 - Corrección: casos límite, unidades, errores silenciosos, datos sintéticos sin etiquetar.
 - Alcance: ¿toca algo que no debía (secretos, CI, archivos ajenos)? ¿Es el cambio mínimo?
 - Mantenibilidad: nombres, duplicación, coherencia con el estilo del proyecto.
+- Errores silenciosos: `except` que se traga fallos, valores por defecto que ocultan datos que faltan.
 - Nota 1-5; por debajo de 4 no se fusiona y se explica qué falta.
+- Si ves una trampa que se repetirá en este proyecto, devuélvela en `leccion` (disparador + acción).
 
 ## Investigar un proyecto
 id: investigar
@@ -54,6 +58,6 @@ resumen: Cómo proponer mejoras útiles y comprobables para un proyecto.
 
 1. Entiende el proyecto: CLAUDE.md, README, agent_state (BITACORA, BACKLOG, HIPOTESIS), tests.
 2. Busca sus puntos débiles reales (sin tests, sin validar, deuda, riesgos de negocio).
-3. Inspírate en repos que hayas abierto de verdad (gh repo view), con licencia y actividad.
+3. Inspírate en repos que hayas abierto de verdad (gh repo view), con licencia y actividad. Antes de proponer construir algo, busca si ya existe (paquete, MCP, skill): adoptar o extender antes que construir (ecc/ecc-search-first).
 4. Propón 3-5 ideas como mini-specs (sdd/especificaciones): problema, propuesta, impacto y esfuerzo 1-5, criterio de aceptación verificable, primer paso.
 5. Al menos dos ideas de esfuerzo ≤ 2. Si no hay tests, la primera idea es crearlos.

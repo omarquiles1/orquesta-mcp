@@ -58,6 +58,8 @@ class Defaults(BaseModel):
     tool_deadline_s: PositiveFloat = 22
     max_retries: int = Field(default=3, ge=0, le=10)
     retry_base_s: float = Field(default=0.5, ge=0)
+    # Tope de gasto diario en ask_model + analyze_documents (USD, estimado con pricing). None = sin tope.
+    presupuesto_diario_usd: PositiveFloat | None = None
 
 
 class Provider(BaseModel):

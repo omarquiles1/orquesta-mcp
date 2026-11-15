@@ -57,7 +57,14 @@ Este repo es el **cerebro** de un ecosistema con dos piezas más; los tres compa
 - En GitHub es automático: `ci.yml` pasa los tests y, si van bien, envía la tarea a hardware-ia
   (`repository_dispatch` con el secret `ECOSISTEMA_TOKEN`); el resultado vuelve a JARVIS, que comenta el PR.
 - El banco llama de verdad a `list_providers`, `cerebro_indice` y `cerebro_buscar` (no gastan créditos)
-  y exige 9 herramientas, arranque < 15 s, latencia < 2 s y memoria < 400 MB. Si añades o renombras
+  y exige 10 herramientas, arranque < 15 s, latencia < 2 s y memoria < 400 MB. Si añades o renombras
   herramientas, actualiza `umbrales.json` de hardware-ia en el mismo cambio.
 - Si cambias el contrato, cámbialo primero en JARVIS y copia el archivo aquí y en hardware-ia
   (`python ../JARVIS/ecosistema.py contrato` debe dar OK en los tres).
+
+## Gasto (desde el 15/11/2026, idea de ECC)
+Cada llamada de pago (`ask_model`, `analyze_documents`) se apunta en `outputs/gasto.jsonl` (por equipo, fuera de
+git) con tokens y coste estimado con `pricing`. `consumo` lo resume sin coste. Con
+`defaults.presupuesto_diario_usd` en el yaml, al llegar al tope las herramientas de pago responden `ERROR`
+antes de llamar al proveedor (sin línea = sin tope). El gasto de Claude Code no va aquí: lo mide JARVIS
+(`autonomo.py consumo`). El pilar `conocimiento/08-ecc.md` resume lo aprovechable de ECC.
