@@ -1,0 +1,50 @@
+{
+  "id": "verificacion-evidencia",
+  "name": "Verificar con evidencia antes de dar algo por hecho",
+  "version": "1.0.0",
+  "status": "draft",
+  "description": "Las comprobaciones de ECC (tests, lint, tipos, build, secretos, diff) y cómo dejar evidencia citable.",
+  "author": "Omar Quiles (contenido) · JARVIS/Claude (formato)",
+  "created": "2026-11-15",
+  "last_validated": null,
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-15",
+      "change": "Nueva, adaptada de ECC (skill verification-loop, MIT)."
+    }
+  ],
+  "inputs": {},
+  "outputs": {},
+  "preconditions": [],
+  "postconditions": [],
+  "mcp_tools": [],
+  "applies_to": {
+    "repos": [
+      "*"
+    ],
+    "languages": [
+      "*"
+    ],
+    "frameworks": [
+      "*"
+    ],
+    "task_types": [
+      "implementar",
+      "corregir",
+      "revisar"
+    ]
+  },
+  "risk_level": "routine",
+  "trigger": "on_match",
+  "acceptance_criteria": [
+    "cada afirmación con comando o archivo:línea"
+  ],
+  "verification": [
+    "la evidencia de la tarea en informes/evidencia/"
+  ],
+  "requires": {
+    "bins": [],
+    "env": []
+  }
+}

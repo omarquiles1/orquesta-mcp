@@ -1,0 +1,60 @@
+{
+  "id": "jarvis-corregir",
+  "name": "Corregir un fallo de verificación",
+  "version": "1.0.0",
+  "status": "draft",
+  "description": "Bucle acotado de reparación: clasificar el fallo, hipótesis de causa raíz, parche mínimo y verificar.",
+  "author": "Omar Quiles (contenido) · JARVIS/Claude (formato)",
+  "created": "2026-11-15",
+  "last_validated": null,
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-15",
+      "change": "Nueva (fase 2 de JARVIS, idea de Reflexion): pendiente de evidencia de uso para validated."
+    }
+  ],
+  "inputs": {
+    "fallo": "Comprobacion de verificacion.py"
+  },
+  "outputs": {
+    "cambio": "ESQUEMA_CORRECCION (con hipotesis)"
+  },
+  "preconditions": [
+    "la verificación falla después del cambio"
+  ],
+  "postconditions": [
+    "mismo comando en verde o hecho=false con hipótesis"
+  ],
+  "mcp_tools": [],
+  "applies_to": {
+    "repos": [
+      "*"
+    ],
+    "languages": [
+      "*"
+    ],
+    "frameworks": [
+      "*"
+    ],
+    "task_types": [
+      "corregir"
+    ]
+  },
+  "risk_level": "routine",
+  "trigger": "always",
+  "acceptance_criteria": [
+    "hipótesis con archivo y motivo",
+    "tests existentes intactos"
+  ],
+  "verification": [
+    "el comando que fallaba pasa",
+    "ideas/fallos.jsonl con outcome fixed"
+  ],
+  "requires": {
+    "bins": [
+      "git"
+    ],
+    "env": []
+  }
+}

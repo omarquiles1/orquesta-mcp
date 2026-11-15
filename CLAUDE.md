@@ -57,7 +57,7 @@ Este repo es el **cerebro** de un ecosistema con dos piezas más; los tres compa
 - En GitHub es automático: `ci.yml` pasa los tests y, si van bien, envía la tarea a hardware-ia
   (`repository_dispatch` con el secret `ECOSISTEMA_TOKEN`); el resultado vuelve a JARVIS, que comenta el PR.
 - El banco llama de verdad a `list_providers`, `cerebro_indice` y `cerebro_buscar` (no gastan créditos)
-  y exige 10 herramientas, arranque < 15 s, latencia < 2 s y memoria < 400 MB. Si añades o renombras
+  y exige 12 herramientas, arranque < 15 s, latencia < 2 s y memoria < 400 MB. Si añades o renombras
   herramientas, actualiza `umbrales.json` de hardware-ia en el mismo cambio.
 - Si cambias el contrato, cámbialo primero en JARVIS y copia el archivo aquí y en hardware-ia
   (`python ../JARVIS/ecosistema.py contrato` debe dar OK en los tres).
@@ -68,3 +68,18 @@ git) con tokens y coste estimado con `pricing`. `consumo` lo resume sin coste. C
 `defaults.presupuesto_diario_usd` en el yaml, al llegar al tope las herramientas de pago responden `ERROR`
 antes de llamar al proveedor (sin línea = sin tope). El gasto de Claude Code no va aquí: lo mide JARVIS
 (`autonomo.py consumo`). El pilar `conocimiento/08-ecc.md` resume lo aprovechable de ECC.
+
+## Skills (desde el 15/11/2026, fase 5 de JARVIS)
+Registro en `skills/<id>/`: `SKILL.md` (frontmatter YAML: name, description, version, status, requires) +
+`skill.json` (contrato: entradas y salidas, pre y postcondiciones, herramientas MCP, repos, lenguajes y tipos de
+tarea, riesgo, `trigger` always/on_match, criterios de aceptación, verificación, requisitos de entorno, autor y
+historial). `skills.py` es solo biblioteca estándar: JARVIS lo carga como archivo.
+- `skills_buscar(consulta, repo, lenguaje, tipo_tarea, riesgo, maximo≤5)` y `skills_leer(id)`, sin coste.
+- Nunca devuelve `deprecated`; `draft` solo en modo prueba. `promoted` va primero. Una skill a la que le falta
+  un binario en este equipo no se carga y se dice por qué.
+- Estados: `draft` → `validated` (una ejecución con éxito y evidencia) → `promoted` (validación repetida o
+  revisión de Omar); `deprecated` si falla de forma recurrente. Las métricas las lleva JARVIS; cambiar el
+  `status` es un cambio en `skill.json` que revisa Omar (JARVIS nunca fusiona solo `skills/`).
+- Las 3 guías de rol (`jarvis-investigar|implementar|revisar`) son skills `promoted`. `conocimiento/07-guias-jarvis.md`
+  se queda como fuente del cerebro y como respaldo de JARVIS.
+
