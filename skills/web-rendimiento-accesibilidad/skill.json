@@ -1,0 +1,75 @@
+{
+  "id": "web-rendimiento-accesibilidad",
+  "name": "Rendimiento y accesibilidad de una página",
+  "version": "0.1.0",
+  "status": "draft",
+  "description": "Mantener Core Web Vitals y presupuesto de rendimiento, y WCAG 2.2 AA, al crear o cambiar una página o componente.",
+  "author": "Omar Quiles (especificación) · JARVIS/Claude (formato)",
+  "created": "2026-11-16",
+  "last_validated": null,
+  "changelog": [
+    {
+      "version": "0.1.0",
+      "date": "2026-11-16",
+      "change": "Creada a partir de conocimiento/09-web-apps.md (especificación maestra de Omar)."
+    }
+  ],
+  "inputs": {
+    "tarea": "idea o cambio en un proyecto web/app"
+  },
+  "outputs": {
+    "cambio": "código + tests + evidencia"
+  },
+  "preconditions": [
+    "proyecto creado con jarvis nuevo-proyecto --tipo landing|web-app|movil",
+    "runtime.json con test, lint, typecheck y build"
+  ],
+  "postconditions": [
+    "typecheck, lint, tests y build en verde"
+  ],
+  "mcp_tools": [
+    "cerebro_leer"
+  ],
+  "applies_to": {
+    "repos": [
+      "*"
+    ],
+    "languages": [
+      "typescript",
+      "javascript"
+    ],
+    "frameworks": [
+      "nextjs",
+      "astro",
+      "expo",
+      "fastify"
+    ],
+    "task_types": [
+      "implementar",
+      "corregir",
+      "revisar"
+    ]
+  },
+  "risk_level": "routine",
+  "trigger": "on_match",
+  "acceptance_criteria": [
+    "Lighthouse CI dentro del presupuesto",
+    "axe-core sin violaciones serias"
+  ],
+  "verification": [
+    "pnpm test:e2e",
+    "pnpm lhci"
+  ],
+  "requires": {
+    "bins": [
+      "node",
+      "pnpm"
+    ],
+    "env": []
+  },
+  "knowledge": [
+    "web/rendimiento",
+    "web/accesibilidad",
+    "web/stack-web"
+  ]
+}
