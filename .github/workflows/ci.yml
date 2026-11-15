@@ -26,21 +26,26 @@ jobs:
     needs: tests
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # El token solo en los pasos que llaman a la API (15/11/2026); aquí solo si existe, sí/no.
     env:
-      GH_TOKEN: ${{ secrets.ECOSISTEMA_TOKEN }}
+      TIENE_TOKEN: ${{ secrets.ECOSISTEMA_TOKEN != '' }}
       SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       PR: ${{ github.event.pull_request.number || '' }}
     steps:
       - name: Sin ECOSISTEMA_TOKEN no hay validación remota
-        if: env.GH_TOKEN == ''
+        if: env.TIENE_TOKEN != 'true'
         run: echo "::warning::Falta el secret ECOSISTEMA_TOKEN; valida en local con 'python ecosistema.py validar orquesta-mcp' desde JARVIS."
       - name: Marcar el commit como pendiente de validación
-        if: env.GH_TOKEN != ''
+        if: env.TIENE_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.ECOSISTEMA_TOKEN }}
         run: |
           gh api -X POST "repos/${{ github.repository }}/statuses/$SHA" \
             -f state=pending -f context=ecosistema/hardware-ia -f description="Esperando al banco de hardware-ia"
       - name: Pedir la validación a hardware-ia (tarea_v1)
-        if: env.GH_TOKEN != ''
+        if: env.TIENE_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.ECOSISTEMA_TOKEN }}
         run: |
           ID="$(date -u +%Y%m%dt%H%M%S)-validar-$(openssl rand -hex 3)"
           jq -n --arg id "$ID" --arg sha "$SHA" --arg pr "$PR" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
