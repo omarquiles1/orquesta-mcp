@@ -1,0 +1,43 @@
+{
+  "repo": "orquesta-mcp",
+  "language": "python",
+  "package_manager": "uv",
+  "runtime": {
+    "python_version": "3.12",
+    "virtualenv": ".venv",
+    "dependency_install_command": "uv sync --frozen",
+    "dependency_lock_file": "uv.lock"
+  },
+  "commands": {
+    "install": "uv sync --frozen",
+    "test": "uv run pytest -q",
+    "lint": "uv run ruff check"
+  },
+  "paths": {
+    "source": "src/megacerebro_mcp",
+    "tests": "tests",
+    "docs": "docs",
+    "config": "config"
+  },
+  "network": {
+    "allowed_domains": [
+      "api.deepseek.com",
+      "api.openai.com",
+      "api.x.ai",
+      "generativelanguage.googleapis.com",
+      "queue.fal.run"
+    ],
+    "blocked_domains": []
+  },
+  "security": {
+    "allow_shell": false,
+    "allow_global_install": false,
+    "allow_secret_access": false,
+    "allow_force_push": false
+  },
+  "limits": {
+    "max_files_changed": 20,
+    "max_diff_lines": 1500,
+    "max_correction_cycles": 2
+  }
+}
