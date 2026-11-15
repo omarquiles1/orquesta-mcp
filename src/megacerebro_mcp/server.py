@@ -6,7 +6,7 @@ El SDK mcp 2.x renombró FastMCP a MCPServer; la API de decoradores es la misma.
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
@@ -14,6 +14,7 @@ from mcp.server.mcpserver import MCPServer
 
 from .cerebro import Cerebro, CerebroError
 from .documents import DocumentAnalyzer
+from .gasto import Gasto
 from .images import FalClient
 from .jobs import JobRecord, JobStore
 from .log import register_secrets, setup_logging
@@ -29,7 +30,8 @@ mcp = MCPServer(
         "Caja de herramientas para consultar otros modelos (DeepSeek, OpenAI, xAI, Gemini), analizar "
         "documentos locales con Gemini, generar imágenes con fal.ai y consultar el cerebro (base de "
         "conocimiento local: cerebro_indice, cerebro_leer, cerebro_buscar). Tú decides qué usar; el servidor solo "
-        "ejecuta. Ninguna herramienta bloquea más de ~25 s: si la respuesta es 'PENDIENTE job_id=…', consulta "
+        "ejecuta. consumo muestra lo gastado en otros modelos (sin coste). "
+        "Ninguna herramienta bloquea más de ~25 s: si la respuesta es 'PENDIENTE job_id=…', consulta "
         "después con job_status. Los errores llegan como texto que empieza por 'ERROR' e indican qué hacer."
     ),
 )
@@ -43,6 +45,11 @@ class App:
     docs: DocumentAnalyzer
     fal: FalClient
     jobs: JobStore
+    gasto: Gasto | None = field(default=None)
+
+    def __post_init__(self) -> None:
+        if self.gasto is None:
+            self.gasto = Gasto(self.settings.outputs_dir / "gasto.jsonl")
 
 
 @lru_cache
@@ -104,8 +111,15 @@ async def ask_model(provider: str, prompt: str, system: str | None = None, model
         name = provider.strip().lower()
         p = app.router.provider(name)
 
+        app.gasto.comprobar(app.cfg.defaults.presupuesto_diario_usd)
+
         async def text() -> str:
-            return (await app.router.ask(name, prompt, system, model)).render()
+            r = await app.router.ask(name, prompt, system, model)
+            if not hasattr(r, "cost_usd"):          # dobles de test que solo saben render()
+                return r.render()
+            coste = r.cost_usd(p)
+            app.gasto.anotar("ask_model", name, r.model, r.tokens_in, r.tokens_out, coste, r.latency_s)
+            return r.render() + ("" if coste is None else f" · coste ≈ {coste:.5f} USD")
 
         return await app.jobs.run_with_deadline(
             "ask", name, model or p.default_model, prompt, text(), app.cfg.defaults.tool_deadline_s
@@ -133,9 +147,21 @@ async def analyze_documents(paths: list[str], question: str) -> str:
     """
     async def run() -> str:
         app = get_app()
-        coro = app.docs.analyze(paths, question)
+        app.gasto.comprobar(app.cfg.defaults.presupuesto_diario_usd)
+
+        async def coro() -> str:
+            texto = await app.docs.analyze(paths, question)
+            uso = getattr(app.docs, "ultimo_uso", None)
+            if uso:
+                modelo, tin, tout, lat = uso
+                g = app.cfg.providers.get("gemini")
+                precio = g.pricing.get(modelo) if g else None
+                coste = (None if precio is None or tin is None or tout is None
+                         else (tin * precio.input + tout * precio.output) / 1_000_000)
+                app.gasto.anotar("analyze_documents", "gemini", modelo, tin, tout, coste, lat)
+            return texto
         return await app.jobs.run_with_deadline(
-            "docs", "gemini", app.cfg.documents.model, question, coro, app.cfg.defaults.tool_deadline_s
+            "docs", "gemini", app.cfg.documents.model, question, coro(), app.cfg.defaults.tool_deadline_s
         )
 
     return await _safe(run)
@@ -266,8 +292,32 @@ async def list_providers() -> str:
         lines.append(f"image_submit [{ok(img.api_key_env)}] defecto={img.default_model} · usadas "
                      f"{app.fal.submitted}/{img.max_images_per_session} esta sesión")
         lines.append(f"límites: max_tokens={d.max_tokens} · timeout={d.timeout_s:.0f} s · plazo herramienta="
-                     f"{d.tool_deadline_s:.0f} s · reintentos={d.max_retries}")
+                     f"{d.tool_deadline_s:.0f} s · reintentos={d.max_retries} · presupuesto diario="
+                     + ("sin tope" if d.presupuesto_diario_usd is None else
+                        f"{app.gasto.hoy_usd():.4f}/{d.presupuesto_diario_usd:.2f} USD"))
         return "\n".join(lines)
+
+    return await _safe(run)
+
+
+@mcp.tool()
+async def consumo(dias: int = 30) -> str:
+    """Gasto en otros modelos (ask_model y analyze_documents) por proveedor y modelo, y el de hoy frente
+    al tope diario. Sin red ni coste.
+
+    Cuándo usarla: antes de una tanda de llamadas de pago, para decidir si merece la pena otro modelo,
+    o si una herramienta responde que el presupuesto diario está agotado.
+    Cuándo NO: para el gasto de Claude Code (eso lo mide JARVIS con `autonomo.py consumo`).
+
+    Args:
+        dias: ventana en días (por defecto 30).
+
+    Devuelve: total, llamadas y tokens por proveedor/modelo, con coste estimado según la tabla
+    pricing de config/providers.yaml (los modelos sin precio se marcan).
+    """
+    async def run() -> str:
+        app = get_app()
+        return app.gasto.resumen(max(1, int(dias)), app.cfg.defaults.presupuesto_diario_usd)
 
     return await _safe(run)
 

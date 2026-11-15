@@ -122,5 +122,8 @@ class DocumentAnalyzer:
         tin = getattr(usage, "prompt_token_count", None) or "?"
         tout = getattr(usage, "candidates_token_count", None) or "?"
         latency = time.perf_counter() - start
+        # Para el registro de gasto (server.analyze_documents): (modelo, entrada, salida, latencia).
+        self.ultimo_uso = (self.cfg.model, tin if isinstance(tin, int) else None,
+                           tout if isinstance(tout, int) else None, latency)
         return (f"{text}\n\n---\nmodelo: {self.cfg.model} (gemini) · archivos: {len(files)} · "
                 f"tokens: {tin} entrada / {tout} salida · latencia: {latency:.1f} s")

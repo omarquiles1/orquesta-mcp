@@ -16,6 +16,7 @@ defaults:
   tool_deadline_s: 22       # espera máxima de una herramienta; pasado esto devuelve job_id
   max_retries: 3            # solo ante 429, 5xx o error de red
   retry_base_s: 0.5         # backoff: base * 2^n con jitter, tope 8 s
+  # presupuesto_diario_usd: 2.0   # tope de gasto diario estimado (ask_model + analyze_documents); sin línea = sin tope
 
 providers:
   deepseek:
