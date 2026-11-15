@@ -1,0 +1,77 @@
+{
+  "id": "web-endpoint-seguro",
+  "name": "Crear o cambiar un endpoint de API",
+  "version": "0.1.0",
+  "status": "draft",
+  "description": "Endpoint tRPC o REST /api/v1 con contrato Zod, autorización por objeto, errores canónicos, idempotencia, rate limit y sus tests.",
+  "author": "Omar Quiles (especificación) · JARVIS/Claude (formato)",
+  "created": "2026-11-16",
+  "last_validated": null,
+  "changelog": [
+    {
+      "version": "0.1.0",
+      "date": "2026-11-16",
+      "change": "Creada a partir de conocimiento/09-web-apps.md (especificación maestra de Omar)."
+    }
+  ],
+  "inputs": {
+    "tarea": "idea o cambio en un proyecto web/app"
+  },
+  "outputs": {
+    "cambio": "código + tests + evidencia"
+  },
+  "preconditions": [
+    "proyecto creado con jarvis nuevo-proyecto --tipo landing|web-app|movil",
+    "runtime.json con test, lint, typecheck y build"
+  ],
+  "postconditions": [
+    "typecheck, lint, tests y build en verde"
+  ],
+  "mcp_tools": [
+    "cerebro_leer"
+  ],
+  "applies_to": {
+    "repos": [
+      "*"
+    ],
+    "languages": [
+      "typescript",
+      "javascript"
+    ],
+    "frameworks": [
+      "nextjs",
+      "astro",
+      "expo",
+      "fastify"
+    ],
+    "task_types": [
+      "implementar",
+      "corregir"
+    ]
+  },
+  "risk_level": "routine",
+  "trigger": "on_match",
+  "acceptance_criteria": [
+    "contrato Zod en packages/contracts",
+    "tests de 401/403/400/409/429 en verde"
+  ],
+  "verification": [
+    "pnpm typecheck",
+    "pnpm test"
+  ],
+  "requires": {
+    "bins": [
+      "node",
+      "pnpm"
+    ],
+    "env": []
+  },
+  "knowledge": [
+    "web/api",
+    "web/owasp-a01",
+    "web/owasp-a05",
+    "web/multitenancy",
+    "web/resiliencia",
+    "web/rate-limit"
+  ]
+}

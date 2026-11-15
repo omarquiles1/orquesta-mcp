@@ -83,3 +83,10 @@ historial). `skills.py` es solo biblioteca estándar: JARVIS lo carga como archi
 - Las 3 guías de rol (`jarvis-investigar|implementar|revisar`) son skills `promoted`. `conocimiento/07-guias-jarvis.md`
   se queda como fuente del cerebro y como respaldo de JARVIS.
 
+## Webs y apps (desde el 16/11/2026)
+`conocimiento/09-web-apps.md` es la especificación maestra de Omar para webs y apps (stack, datos, API, OWASP Top 10:2025
+A01-A10, cabeceras, demanda, rendimiento, accesibilidad, testing, observabilidad, CI/CD, reglas de agentes y ADR), por
+fases de producto (validacion → mvp → produccion), con versiones comprobadas contra los registros oficiales el
+16/11/2026. Se consulta por temas (`cerebro_leer('web/<tema>')`), nunca entera. Las skills `web-*` empiezan en draft.
+Las plantillas que la aplican viven en JARVIS (`jarvis nuevo-proyecto --tipo landing|web-app|movil`).
+
