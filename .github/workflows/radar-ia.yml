@@ -1,0 +1,45 @@
+name: Radar semanal de IA y MCP
+
+on:
+  schedule:
+    - cron: "15 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: radar-ia
+  cancel-in-progress: false
+
+jobs:
+  generar-boletin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generar el boletín a partir de lanzamientos públicos
+        run: python scripts/radar_ia.py
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Proponer el boletín para revisión humana
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: automation/radar-ia
+          delete-branch: false
+          add-paths: docs/radar-ia/boletin-*.md
+          title: "docs: actualizar radar semanal de IA y MCP"
+          commit-message: "docs: publicar novedades semanales de IA y MCP"
+          body: |
+            Boletín generado automáticamente desde lanzamientos públicos de una lista curada.
+
+            Incluye enlaces y preguntas de investigación para evaluar relevancia en Orquesta.
+            No copia código, no crea issues y no cambia el servidor. Revisar antes de fusionar.

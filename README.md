@@ -42,6 +42,13 @@ cambiar `.env`, reinicia el servidor desde `/mcp`.
 | `list_jobs` | `list_jobs(5)` | Los últimos trabajos, con estado y ruta |
 | `list_providers` | `list_providers()` | Modelos, claves que faltan y límites. No gasta créditos |
 
+## Radar semanal de IA y MCP
+
+El [radar de novedades](docs/radar-ia/README.md) revisa lanzamientos públicos seleccionados de
+MCP y de los SDK de proveedores cada lunes. Cada boletín se propone en un pull request para
+revisión humana e incluye enlaces y preguntas de investigación relacionadas con Orquesta; no
+copia código ni cambia el servidor automáticamente.
+
 Ninguna herramienta bloquea más de ~22 s. Lo que tarde más devuelve `PENDIENTE job_id=…` y
 se consulta con `job_status`. Los trabajos se guardan en `outputs/jobs.json` y sobreviven a
 un reinicio del servidor.
