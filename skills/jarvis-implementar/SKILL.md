@@ -1,6 +1,6 @@
 ---
 name: Implementar una idea
-description: Checklist de implementación segura y mínima en un proyecto de Omar, con tests y resumen honesto.
+description: Checklist de implementación segura y mínima en un proyecto, con tests y resumen honesto.
 version: 1.0.0
 status: promoted
 requires: [git]

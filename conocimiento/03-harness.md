@@ -18,7 +18,7 @@ id: guardarrailes
 resumen: Límites que impiden que un agente haga daño: permisos, sandbox, hooks, presupuestos, puertas de calidad y revisión humana.
 
 - Permisos: lista de herramientas permitidas y prohibidas (allow/deny). Mínimo privilegio: solo lo que la tarea necesita.
-- Hooks: scripts que se ejecutan antes/después de cada herramienta y pueden bloquearla (en Omar: guard-iuta.ps1 protege la carpeta de la beca IUTA).
+- Hooks: scripts que se ejecutan antes/después de cada herramienta y pueden bloquearla (por ejemplo, para proteger directorios con datos sensibles).
 - Aislamiento: worktrees o ramas aparte, sandbox, sin acceso a secretos (.env).
 - Presupuesto y tiempo: tope de USD y de minutos por llamada (--max-budget-usd, timeouts).
 - Puertas deterministas: tests verdes antes y después, tamaño máximo del diff, archivos protegidos, revisor independiente con nota mínima. Nada irreversible sin humano (push forzado, borrar, enviar correos, dinero real).

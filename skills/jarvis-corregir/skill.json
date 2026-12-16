@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "status": "draft",
   "description": "Bucle acotado de reparación: clasificar el fallo, hipótesis de causa raíz, parche mínimo y verificar.",
-  "author": "Omar Quiles (contenido) · JARVIS/Claude (formato)",
+  "author": "Project maintainers",
   "created": "2026-11-15",
   "last_validated": null,
   "changelog": [

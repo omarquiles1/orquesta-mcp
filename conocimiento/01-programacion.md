@@ -15,7 +15,7 @@ resumen: Descomponer un problema en pasos, condiciones y bucles verificables ant
 id: lenguajes
 resumen: Cada lenguaje tiene su terreno; elige por ecosistema y por quién lo mantendrá, no por moda.
 
-- Python: datos, ciencia, IA, scripts y backends (FastAPI). Es el de casi todos los proyectos de Omar (venv por proyecto).
+- Python: datos, ciencia, IA, scripts y backends (FastAPI). Usa un entorno virtual por proyecto.
 - JavaScript/TypeScript: web (front y Node). TypeScript añade tipos: menos errores que la IA cuela sin que se vean.
 - MATLAB/Octave: cálculo numérico e ingeniería (ELUTRIACIÓN, DMST). SQL: consultar datos. Bash/PowerShell: automatizar.
 - Tipado estático o anotaciones (type hints + ruff/mypy) = el agente recibe errores antes de ejecutar: bucle de corrección más barato.
@@ -35,7 +35,7 @@ resumen: Formatos, validación y almacenamiento: los fallos de datos se propagan
 - Formatos: CSV (tabular simple), JSON (anidado), Parquet (grande, columnar), SQLite (base de datos en un archivo), YAML (configuración).
 - Valida en la frontera: tipos, unidades, rangos y nulos al entrar (pydantic, esquemas). Nunca confíes en datos externos ni en la salida de un LLM sin validar.
 - Etiqueta lo sintético como sintético. Separa datos de evaluación de los de ajuste (no se tocan umbrales mirando la semilla de evaluación).
-- Secretos fuera del código y del repo (.env en .gitignore). Datos pesados fuera de git (en Omar: OneDrive\PROYECTOS\_DATOS).
+- Secretos fuera del código y del repo (.env en .gitignore). Mantén datos pesados fuera del control de versiones.
 
 ## Arquitectura
 id: arquitectura

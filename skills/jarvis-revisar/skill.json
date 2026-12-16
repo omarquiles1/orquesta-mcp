@@ -4,14 +4,14 @@
   "version": "1.0.0",
   "status": "promoted",
   "description": "Qué mira el revisor independiente antes de aprobar una fusión, con evidencia citada.",
-  "author": "Omar Quiles (contenido) · JARVIS/Claude (formato)",
+  "author": "Project maintainers",
   "created": "2026-11-15",
   "last_validated": "2026-11-15",
   "changelog": [
     {
       "version": "1.0.0",
       "date": "2026-11-15",
-      "change": "Migrada de conocimiento/07-guias-jarvis.md (guias/revisar), confirmada por Omar el 13/11/2026."
+      "change": "Migrada de conocimiento/07-guias-jarvis.md (guias/revisar), revisada el 13/11/2026."
     }
   ],
   "inputs": {

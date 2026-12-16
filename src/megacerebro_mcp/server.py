@@ -24,7 +24,7 @@ from .settings import ConfigError, ProvidersConfig, Settings, get_settings, load
 from .skills import MAXIMO as SKILLS_MAX
 from .skills import Registro, SkillError
 
-log = logging.getLogger("megacerebro")
+log = logging.getLogger("orquesta-mcp")
 
 mcp = MCPServer(
     "megacerebro",
@@ -465,7 +465,7 @@ def main() -> None:
         missing = [f"{n} ({p.api_key_env})" for n, p in app.cfg.providers.items() if not settings.key(p.api_key_env)]
         if not settings.key(app.cfg.images.api_key_env):
             missing.append(f"imágenes ({app.cfg.images.api_key_env})")
-        log.info("megacerebro-mcp arrancando (stdio). Configuración válida.")
+        log.info("orquesta-mcp arrancando (stdio). Configuración válida.")
         if missing:
             log.warning("Sin clave (sus herramientas devolverán error): %s", ", ".join(missing))
     except ConfigError as e:

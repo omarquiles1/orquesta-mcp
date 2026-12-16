@@ -34,7 +34,7 @@ class Settings(BaseSettings):
 
     providers_file: Path = ROOT / "config" / "providers.yaml"
     outputs_dir: Path = ROOT / "outputs"
-    log_file: Path = ROOT / "logs" / "megacerebro.log"
+    log_file: Path = ROOT / "logs" / "orquesta-mcp.log"
     log_level: str = "INFO"
 
     def key(self, env_name: str) -> str | None:
@@ -98,7 +98,8 @@ class DocumentsConfig(BaseModel):
     @field_validator("allowed_dirs")
     @classmethod
     def _resolve(cls, v: list[Path]) -> list[Path]:
-        return [Path(p).expanduser().resolve() for p in v]
+        paths = [Path(p).expanduser() for p in v]
+        return [p.resolve() if p.is_absolute() else (ROOT / p).resolve() for p in paths]
 
 
 class ImagesConfig(BaseModel):

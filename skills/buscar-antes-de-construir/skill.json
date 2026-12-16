@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "status": "draft",
   "description": "Antes de escribir una utilidad nueva: buscar en el repo, en PyPI/npm, MCP, skills y GitHub, y decidir adoptar, extender o construir.",
-  "author": "Omar Quiles (contenido) · JARVIS/Claude (formato)",
+  "author": "Project maintainers",
   "created": "2026-11-15",
   "last_validated": null,
   "changelog": [

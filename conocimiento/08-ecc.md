@@ -4,7 +4,7 @@ resumen: Lo aprovechable de ECC (affaan-m/ECC, MIT): economía de tokens, modelo
 
 ## Qué es ECC y qué se tomó
 id: ecc-origen
-resumen: Repositorio de referencia de configuración de Claude Code y qué piezas usa ya el ecosistema de Omar.
+resumen: Repositorio de referencia de configuración de Claude Code y patrones de trabajo de agentes.
 
 ECC («Everything Claude Code», github.com/affaan-m/ECC, licencia MIT, ~300k estrellas en nov. 2026) es una colección de agentes, skills, comandos, hooks y reglas para Claude Code y otros harness. Guías clave: the-shortform-guide.md, the-longform-guide.md y the-security-guide.md.
 Ya adoptado (15/11/2026):
@@ -35,7 +35,7 @@ resumen: Tabla de ECC para enrutar cada tarea al modelo justo y cuándo escalar.
 | Explorar, buscar archivos, documentar | Haiku |
 | Implementación de varios archivos, revisión de PR | Sonnet |
 | Arquitectura, seguridad, bugs complejos | Opus |
-Escalar al siguiente modelo si el primer intento falla, si el cambio toca 5+ archivos o si es crítico de seguridad. En JARVIS la puerta de fusión (revisor) no se abarata sin decisión de Omar.
+Escalar al siguiente modelo si el primer intento falla, si el cambio toca 5+ archivos o si es crítico de seguridad. No se debe omitir la revisión independiente de cambios sensibles.
 
 ## Memoria entre sesiones
 id: ecc-memoria

@@ -8,10 +8,12 @@ from megacerebro_mcp.log import MaskingFormatter, mask_secrets, register_secrets
 from megacerebro_mcp.settings import ROOT, ConfigError, Settings, load_providers
 
 
-def test_yaml_has_no_secrets_and_expected_base_urls():
+def test_yaml_has_no_secrets_and_expected_base_urls(monkeypatch, tmp_path: Path):
+    monkeypatch.chdir(tmp_path)
     text = (ROOT / "config" / "providers.yaml").read_text(encoding="utf-8")
     assert "sk-" not in text and "AIza" not in text
     cfg = load_providers(ROOT / "config" / "providers.yaml")
+    assert cfg.documents.allowed_dirs == [(ROOT / "documents").resolve()]
     assert {n: p.base_url for n, p in cfg.providers.items()} == {
         "deepseek": "https://api.deepseek.com",
         "openai": "https://api.openai.com/v1",

@@ -29,7 +29,7 @@ Si la tarea resulta inviable, el agente debe decirlo (hecho=false) en vez de for
 
 ## Implementar una idea
 id: implementar
-resumen: Checklist de implementación segura en un proyecto de Omar.
+resumen: Checklist de implementación segura en un proyecto de software.
 
 1. Lee CLAUDE.md del proyecto y el código afectado. Imita su estilo.
 2. Confirma que los tests pasan antes de tocar nada (línea base).

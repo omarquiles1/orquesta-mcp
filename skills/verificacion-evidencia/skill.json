@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "status": "draft",
   "description": "Las comprobaciones de ECC (tests, lint, tipos, build, secretos, diff) y cómo dejar evidencia citable.",
-  "author": "Omar Quiles (contenido) · JARVIS/Claude (formato)",
+  "author": "Project maintainers",
   "created": "2026-11-15",
   "last_validated": null,
   "changelog": [

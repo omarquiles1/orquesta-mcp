@@ -1,23 +1,23 @@
-"""Registro de skills consultable (fase 5, 15/11/2026). Solo biblioteca estándar.
+"""Registro de skills consultable. Solo biblioteca estándar.
 
 JARVIS lo carga como archivo (como cerebro.py), así que no puede importar nada del paquete.
 
 Cada skill es una carpeta `skills/<id>/` con:
 
 * `SKILL.md`: frontmatter YAML (name, description, version, status, requires) y el cuerpo con las
-  instrucciones. Es el formato de anthropics/skills y de OpenClaw.
+  instrucciones. No se presupone que otros clientes entiendan todos estos campos.
 * `skill.json`: el contrato. Entradas y salidas, precondiciones y postcondiciones, herramientas MCP,
   repos, lenguajes y tipos de tarea a los que aplica, riesgo, criterios de aceptación, verificación,
   requisitos de entorno, estado, versión, autor, fechas e historial.
 
-Reglas (de Omar, 15/11/2026):
+Reglas del registro:
 - Como mucho 5 por tarea y solo relevantes: o encajan con la consulta, o son la skill base del tipo
   de tarea (`trigger: always`).
 - Nunca `deprecated`. `draft` solo en modo prueba, nunca en producción. `promoted` va primero.
 - Si un requisito del entorno falta (un binario que no está en este equipo), la skill no se carga y
   se dice por qué. Es el filtrado por entorno de OpenClaw.
-- Promoción y deprecación con evidencia: las métricas de uso las lleva JARVIS. Cambiar el estado de
-  una skill es un cambio en su `skill.json` que revisa Omar.
+- Promoción y deprecación con evidencia: las métricas de uso las lleva el cliente. Cambiar el estado
+  de una skill es un cambio en su `skill.json` que requiere revisión de mantenimiento.
 """
 from __future__ import annotations
 

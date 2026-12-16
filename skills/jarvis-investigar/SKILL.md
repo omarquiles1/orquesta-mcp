@@ -1,6 +1,6 @@
 ---
 name: Investigar un proyecto
-description: Cómo proponer de 3 a 5 mejoras útiles y comprobables para un proyecto de Omar, con inspiración real.
+description: Cómo proponer de 3 a 5 mejoras útiles y comprobables para un proyecto, con inspiración real.
 version: 1.0.0
 status: promoted
 requires: [git]

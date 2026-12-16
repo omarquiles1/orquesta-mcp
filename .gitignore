@@ -13,4 +13,5 @@ wheels/
 .env
 outputs/
 logs/
+documents/
 .pytest_cache/
