@@ -5,15 +5,16 @@ Orquesta uses stdio, returns short work directly, and persists longer jobs for l
 Provider access, document permissions, and optional daily spending limits are configured explicitly.
 
 ```text
-Claude Code (decides what to do)
-        │  MCP / JSON-RPC over stdio
-        ▼
-  Orquesta MCP ─────────────── providers.yaml
-        │                       models · limits · allowed_dirs
-        ├── finishes before the 22 s default ──► result or actionable ERROR
-        └── takes longer ──────────────────────► job_id ──► job_status
-                                                   │
-                                                   └── outputs/jobs.json
+Claude Code (sole orchestrator)
+        |
+        | MCP / JSON-RPC over stdio
+        v
+  Orquesta MCP <------------------- providers.yaml
+        |                            models, limits, allowed_dirs
+        +-- completes within 22 s --> result or actionable ERROR
+        `-- exceeds the deadline ---> job_id ----> job_status
+                                           |
+                                           `-----> outputs/jobs.json
 ```
 
 ## What it is (and is not)
@@ -24,7 +25,66 @@ Claude Code (decides what to do)
 | Orquesta MCP | Executes the requested operation; it does not select models or make orchestration decisions |
 | Configured provider | Performs model, document-analysis, or image-generation work |
 
-This is **not** a multi-agent runtime. The `skills/` folder is an app-specific registry queried through MCP tools; it is not automatically discovered as Copilot CLI skills. This repository separately includes a native Copilot CLI skill at `.github/skills/mcp-stdio-safety/`. Copilot CLI documents `SKILL.md` discovery under `.github/skills/`, `.agents/skills/`, and `.claude/skills/`. Its documented frontmatter includes `name` and `description`; compatibility with this registry's additional `skill.json` contract is not assumed.
+This is **not** a multi-agent runtime. The `skills/` folder is an app-specific registry queried through MCP tools; it is not automatically discovered as Copilot CLI skills. This repository's native Copilot CLI skills live under `.github/skills/` (`mcp-stdio-safety`, `autoskills-from-evidence`, and `readme-visual-guide`). Copilot CLI documents `SKILL.md` discovery under `.github/skills/`, `.agents/skills/`, and `.claude/skills/`. Its documented frontmatter includes `name` and `description`; compatibility with this registry's additional `skill.json` contract is not assumed.
+
+## Contributor lanes
+
+These are exclusive file-ownership lanes for a work cycle, **not autonomous agents**. One lane edits a file at a time; cross-lane work is handed off sequentially.
+
+```text
+Maintainer / coding assistant
+            |
+            +-- one owner per file
+            |
+            +--> Core       : src/, config/
+            +--> Tests      : tests/
+            +--> Docs       : README.md, docs/
+            `--> Autoskills : .github/skills/
+                     |
+                     `-- serial handoff; never co-edit a file
+                               |
+                               v
+                         Ruff + pytest
+                               |
+                   green + diff reviewed + authorized
+                               v
+                          commit / push
+```
+
+| Lane | Owns | Scope |
+|---|---|---|
+| Core and reliability | `src/`, `config/` | stdio, jobs, retries, document allow-lists, limits |
+| Tests and quality | `tests/` | Offline unit tests with mocks/fakes, Ruff, pytest |
+| Visual documentation | `README.md`, `docs/` | Accurate diagrams, tool guidance, setup, and limitations |
+| Autoskills | `.github/skills/` | Evidence-backed Copilot CLI skills; no invented compatibility |
+
+The manual daily cycle and learning record are in [`docs/agent-playbook.md`](docs/agent-playbook.md) and [`docs/agent-learnings.md`](docs/agent-learnings.md). There is no scheduler or background agent: a maintainer or assistant runs the cycle when starting work. A reusable skill is added only for a demonstrated recurring failure or workflow.
+
+```text
+Observe repo -> record evidence -> implement in owning lane
+                                      |
+                                      v
+                               recurring pattern?
+                                 /       \
+                               yes        no
+                                |          |
+                                v          |
+                         refine skill      |
+                                |          |
+                                +-----+----+
+                                      |
+                                      v
+                              Ruff + pytest
+                                    |
+                       reviewed diff + authorization
+                                    |
+                               commit / push
+                                    |
+                                    v
+                                next session
+                                    |
+                                    `----> observe repo
+```
 
 ## Quickstart
 
@@ -83,12 +143,15 @@ The `megacerebro-mcp` executable and `MEGACEREBRO_*` environment prefix are reta
 ## Async jobs and state
 
 ```text
-Tool call ──► completes within tool_deadline_s ──► response
-          └─► exceeds deadline ─────────────────► PENDIENTE job_id=…
-                                                    │
-                         persistent job record ◄────┘
-                                                    │
-                          call job_status(job_id) ──► progress / result / error
+Tool call
+   |
+   +-- completes within tool_deadline_s --> response
+   |
+   `-- exceeds deadline ------------------> PENDIENTE job_id=...
+                                               |
+                                     persist outputs/jobs.json
+                                               |
+                           job_status(job_id) --> progress / result / error
 ```
 
 The default tool deadline is 22 seconds (configurable). Longer model or document requests return a job ID; image generation is submitted to the provider queue and also returns a job ID. Job records are written atomically to `outputs/jobs.json`, so they survive a server restart. Generated images are saved under `outputs/images/`; tools return the path, not base64 data.
