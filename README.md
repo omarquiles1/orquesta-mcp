@@ -27,6 +27,46 @@ Claude Code (sole orchestrator)
 
 This is **not** a multi-agent runtime. The `skills/` folder is an app-specific registry queried through MCP tools; it is not automatically discovered as Copilot CLI skills. This repository's native Copilot CLI skills live under `.github/skills/` (`mcp-stdio-safety`, `autoskills-from-evidence`, and `readme-visual-guide`). Copilot CLI documents `SKILL.md` discovery under `.github/skills/`, `.agents/skills/`, and `.claude/skills/`. Its documented frontmatter includes `name` and `description`; compatibility with this registry's additional `skill.json` contract is not assumed.
 
+### Research and visual workflows (manual, not bundled integrations)
+
+Voice, screen, mobile apps, search portals, and research databases are optional **user interfaces or
+external harnesses**. The user or client moves the task and selected evidence between them; this
+repository does not connect to them, monitor them, or verify citations automatically.
+
+```text
+ Voice / desktop / mobile / CLI
+              |
+              v
+       User + supported client
+          /             \
+         /               \-- manual/official connector --> one research harness
+        |                                                  (Consensus, Scholar,
+        | MCP stdio                                       Perplexity, open index)
+        v                                                        |
+   Orquesta tool                                                  v
+   | fast result OR job_id                                  source URL / DOI
+   `-- job_status for long work                                  |
+            \____________________________________________________/
+                               |
+                 check the original source
+                               |
+             [VERIFIED] / [INFERENCE] / [TO CONFIRM]
+                               |
+                 human-reviewed deliverable
+```
+
+The arrows across external tools are manual or depend on a client/vendor connector documented by its
+maintainer; no connector is implied by this diagram. Orquesta remains a local MCP `stdio` server,
+not a mobile endpoint. Skydive and voice/screen features are separate product interfaces whose
+availability, permissions, and usage limits depend on the vendor. Never expose a local stdio process
+through an improvised public tunnel or put account keys in prompts.
+
+For non-technical, copy/paste flows see [manual recipe cards](docs/recipes.md). The
+[harness-selection and source-verification guide](docs/research-harnesses.md) explains when to use
+Consensus, Perplexity, Google Scholar, OpenAlex, arXiv, Crossref, or DOAJ—and when not to. These are
+guides, not runtime features or a zero-cost guarantee; review current account terms before using an
+external API.
+
 ## Contributor lanes
 
 These are exclusive file-ownership lanes for a work cycle, **not autonomous agents**. One lane edits a file at a time; cross-lane work is handed off sequentially.

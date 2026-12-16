@@ -33,7 +33,7 @@ def job_id_of(out: str) -> str:
 @respx.mock
 async def test_submit_poll_download(app):
     sub = respx.post(SUBMIT).mock(return_value=submit_ok())
-    respx.get(STATUS).mock(side_effect=[
+    polls = respx.get(STATUS).mock(side_effect=[
         httpx.Response(202, json={"status": "IN_QUEUE", "queue_position": 3}),
         httpx.Response(200, json={"status": "COMPLETED"}),
     ])
@@ -55,6 +55,7 @@ async def test_submit_poll_download(app):
     assert path.read_bytes() == b"\x89PNG fake"
     assert "authorization" not in img.calls.last.request.headers  # la clave no viaja al CDN
     assert "base64" not in done
+    assert sub.call_count == 1 and polls.call_count == 2
 
     rec = json.loads((app.settings.outputs_dir / "jobs.json").read_text(encoding="utf-8"))[0]
     for k in ("job_id", "provider", "model", "prompt", "status", "path", "created_at"):
@@ -130,9 +131,13 @@ async def test_session_budget(app):
     assert out.startswith("ERROR: Presupuesto de imágenes de esta sesión agotado (1)")
 
 
+@respx.mock
 async def test_missing_key(app):
     app.settings.fal_key = None
-    assert (await server.image_submit("x")).startswith("ERROR: Falta FAL_KEY en .env")
+    submit = respx.post(SUBMIT).mock(return_value=submit_ok())
+    out = await server.image_submit("x")
+    assert out == "ERROR: Falta FAL_KEY en .env (imágenes). Añádela y reinicia el servidor (/mcp)."
+    assert submit.call_count == 0
 
 
 @respx.mock

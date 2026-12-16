@@ -99,4 +99,5 @@ async def test_missing_key(app, fake, allowed_dir: Path):
     f = allowed_dir / "a.txt"
     f.write_text("x")
     out = await server.analyze_documents([str(f)], "x")
-    assert out.startswith("ERROR: Falta GEMINI_API_KEY en .env")
+    assert out == "ERROR: Falta GEMINI_API_KEY en .env (analyze_documents). Añádela y reinicia (/mcp)."
+    assert fake.uploads == [] and fake.contents is None

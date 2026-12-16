@@ -41,7 +41,9 @@ blockquote{margin:8px 0; padding:8px 12px; background:#F2EEE2; border-left:3px s
 (<code>conocimiento/</code>: 7 pilares, 33 temas) consultable a trozos con <code>cerebro_indice</code>,
 <code>cerebro_leer</code> y <code>cerebro_buscar</code>, sin red ni coste. JARVIS carga
 <code>cerebro.py</code> como archivo y mete en el prompt de cada agente su guía
-(<code>guias/investigar|implementar|revisar</code>). Pasan los 58 tests y ruff no da avisos.
+(<code>guias/investigar|implementar|revisar</code>). Pasan los 80 tests offline y ruff no da avisos.
+Se añaden guías manuales para investigación, selección de harnesses y recetas con trazabilidad de
+fuentes; no son conectores ni automatizaciones del servidor.
 <span class="pend">Aún no se ha probado con claves reales.</span></blockquote>
 
 <table>
@@ -262,7 +264,7 @@ blockquote{margin:8px 0; padding:8px 12px; background:#F2EEE2; border-left:3px s
 <h2>10. Historial</h2>
 <table>
 <tr><th style="width:13%">Fecha</th><th style="width:9%">Versión</th><th>Cambio</th></tr>
-<tr><td>16/12/2026</td><td>unreleased</td><td>Quickstart bajo cinco minutos y demos de proveedores con coste explícito; guía de tests offline y criterios de evaluación; licencia MIT y borrador de release v0.1.0; ciclo manual de automejora, skills nativas y runner acotado de una ronda.</td></tr>
+<tr><td>16/12/2026</td><td>unreleased</td><td>Quickstart y demos con coste explícito; guías visuales de recetas manuales, selección crítica de harnesses y verificación de fuentes; pruebas de flujo asíncrono/configuración incompleta; licencia MIT y borrador v0.1.0; ciclo manual de automejora y runner acotado.</td></tr>
 <tr><td>15/11/2026</td><td>0.5.0</td><td>Registro de skills (fase 5 de JARVIS): <code>skills/&lt;id&gt;/SKILL.md</code> + <code>skill.json</code> con contrato, estado y versión; <code>skills.py</code> (biblioteca estándar) con búsqueda BM25 filtrada por repo, lenguaje, tipo de tarea, riesgo y binarios del equipo; herramientas <code>skills_buscar</code> y <code>skills_leer</code>. Las 3 guías de rol pasan a skills promoted; 3 skills nuevas en draft. Tests: de 63 a 80.</td></tr>
 <tr><td>15/11/2026</td><td>0.4.0</td><td>Ideas de ECC (affaan-m/ECC, MIT): <code>gasto.py</code> registra cada llamada de pago con tokens y coste estimado; herramienta <code>consumo</code> (sin coste) y tope diario opcional <code>defaults.presupuesto_diario_usd</code>; <code>list_providers</code> muestra lo gastado hoy; <code>ask_model</code> añade el coste a sus metadatos. Pilar nuevo <code>conocimiento/08-ecc.md</code> (tokens, modelo por tarea, memoria, aprendizaje continuo, verificación, subagentes, search-first) y guías de JARVIS con revisión del diff, errores silenciosos y campo <code>leccion</code>. Tests: de 58 a 63. PDF sin regenerar (el script es de Windows).</td></tr>
 <tr><td>13/11/2026</td><td>0.3.1</td><td>El repositorio pasa a llamarse <code>orquesta-mcp</code> (GitHub redirige desde el nombre antiguo). Solo cambian textos: el paquete <code>megacerebro_mcp</code>, las variables <code>MEGACEREBRO_*</code>, el registro MCP <code>megacerebro</code> y la carpeta local se quedan igual para no romper JARVIS ni la configuración.</td></tr>
