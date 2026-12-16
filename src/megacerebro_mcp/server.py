@@ -94,13 +94,13 @@ async def ask_model(provider: str, prompt: str, system: str | None = None, model
     """Pide a OTRO modelo de lenguaje una respuesta en texto (segunda opinión, comparar enfoques,
     delegar redacción o razonamiento a un modelo concreto).
 
-    Cuándo usarla: quieres la respuesta de un proveedor concreto: deepseek, openai, xai o gemini.
+    Cuándo usarla: quieres la respuesta de un proveedor definido en config/providers.yaml.
     Cuándo NO: para leer archivos locales (usa analyze_documents), para buscar en la web o en X
     (en xai responde como modelo normal y NO busca en X: eso requeriría la Responses API con x_search,
     que no está implementada), ni para tareas que puedes resolver tú mismo sin coste.
 
     Args:
-        provider: deepseek | openai | xai | gemini (list_providers muestra modelos y claves).
+        provider: nombre definido en config/providers.yaml (list_providers muestra modelos y estado de clave).
         prompt: mensaje del usuario para ese modelo; debe ser autocontenido.
         system: instrucción de sistema opcional.
         model: ID de modelo opcional; si se omite, el modelo por defecto del proveedor.

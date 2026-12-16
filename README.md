@@ -17,6 +17,33 @@ Claude Code (sole orchestrator)
                                            `-----> outputs/jobs.json
 ```
 
+### Status dashboard
+
+This is a **design/status snapshot**, not a live health check:
+
+| Route / mode | What happens | Provider cost |
+|---|---|---|
+| MCP `stdio` | The client starts a local server process; protocol messages use stdin/stdout. | None by itself |
+| Fast path | Work completing within `tool_deadline_s` (default 22 s) returns directly. | Depends on the tool/provider |
+| Async path | Long model/document work returns `PENDIENTE job_id=...`; `job_status` reads persisted state in `outputs/jobs.json`. | Depends on the provider; not a completion-time guarantee |
+| Offline checks | `uv run ruff check` and `uv run pytest -q`; tests use mocks/fakes and make no provider API calls. | 0 provider API charges |
+| Live provider call | `list_providers` shows whether a key is present, never its value. Missing keys fail before the call; configured calls may be billed by that provider. | May incur a charge |
+
+```text
+Illustrative only — not a live configuration or real job history
+
+list_providers:   deepseek [ok] · openai [falta OPENAI_API_KEY]
+                  my_gateway [ok] · image_submit [falta FAL_KEY]
+
+job_status:       EN_CURSO job_id=ask-<id>
+                  COMPLETADO job_id=img-<id>  ruta: outputs/images/<file>.png
+                  FALLIDO job_id=docs-<id>    ERROR: <actionable reason>
+```
+
+`[ok]` means a non-empty key was found; it does not validate the key, check account balance, or
+prove the remote service is available. The daily budget is an estimate based on configured prices,
+not a provider-side hard billing limit.
+
 ## What it is (and is not)
 
 | Role | Responsibility |
@@ -26,6 +53,16 @@ Claude Code (sole orchestrator)
 | Configured provider | Performs model, document-analysis, or image-generation work |
 
 This is **not** a multi-agent runtime. The `skills/` folder is an app-specific registry queried through MCP tools; it is not automatically discovered as Copilot CLI skills. This repository's native Copilot CLI skills live under `.github/skills/` (`mcp-stdio-safety`, `autoskills-from-evidence`, and `readme-visual-guide`). Copilot CLI documents `SKILL.md` discovery under `.github/skills/`, `.agents/skills/`, and `.claude/skills/`. Its documented frontmatter includes `name` and `description`; compatibility with this registry's additional `skill.json` contract is not assumed.
+
+### Capability maturity
+
+| Capability | Runs in this repository today | User-configurable / manual | External or not implemented |
+|---|---|---|---|
+| Model call | `ask_model` over OpenAI Chat Completions-compatible endpoints; explicit provider/model. | Add a provider entry and its own key name in YAML/`.env`. | No automatic task router or model selection. |
+| Documents | `analyze_documents` uses Gemini and enforces `documents.allowed_dirs`. | Choose trusted paths and the Gemini key. | Other document providers need implementation; recipes do not add them. |
+| Images/jobs | `image_submit`, `job_status`, `list_jobs`; image queue is fal.ai. | Configure its existing models/limits. | No generic image-provider adapter or guaranteed provider completion. |
+| Research/voice/mobile | None of these are Orquesta server tools. | Follow the linked manual recipes with a supported client/harness. | No bundled Consensus, Perplexity, Scholar, voice, screen, or mobile connector. |
+| Project integration | Local MCP `stdio` process. | Configure a client to launch the checkout; project-scoped Claude Code example below. | Not a tested installable Python plugin/library. |
 
 ### Research and visual workflows (manual, not bundled integrations)
 
@@ -182,6 +219,54 @@ claude mcp add orquesta-mcp --scope user -- uv run --directory "C:\path\to\orque
 
 The `megacerebro-mcp` executable and `MEGACEREBRO_*` environment prefix are retained for compatibility. The Claude Code server entry is named `orquesta-mcp`. Check registration with `claude mcp list`, then open `/mcp` in Claude Code.
 
+### Use from an existing project
+
+For a team-shared Claude Code setup, keep Orquesta as a version-pinned submodule/sidecar instead of
+copying its source into the host application:
+
+```sh
+# Run from the existing project's root.
+git submodule add https://github.com/omarquiles1/orquesta-mcp.git tools/orquesta-mcp
+git -C tools/orquesta-mcp rev-parse HEAD  # review the revision; the host repo records this submodule pointer
+cd tools/orquesta-mcp
+uv sync
+cp .env.example .env
+cd ../..
+```
+
+In PowerShell, replace the copy command with `Copy-Item .env.example .env`.
+
+Add a project-root `.mcp.json` to the host project. This launcher contains no keys and can be
+committed; each developer fills only their local `tools/orquesta-mcp/.env` (ignored by Git):
+
+```json
+{
+  "mcpServers": {
+    "orquesta-mcp": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${CLAUDE_PROJECT_DIR:-.}/tools/orquesta-mcp",
+        "megacerebro-mcp"
+      ]
+    }
+  }
+}
+```
+
+Restart Claude Code, approve the project server, then check `claude mcp list` or `/mcp`. Claude
+Code documents project-scoped `.mcp.json` and variable expansion in command arguments
+([MCP setup](https://code.claude.com/docs/en/mcp-quickstart)). Other clients need their own
+documented `stdio` command/argument configuration; schemas are not interchangeable by assumption.
+An MCP stdio server runs locally with the host's privileges, so review the pinned source and do not
+put credentials in the shared `.mcp.json`.
+
+This repository is not currently tested as a normal `uv add` Python dependency: runtime defaults
+and `config/providers.yaml` are resolved relative to the source checkout. The supported pattern here
+is a sidecar server with its own `uv sync`; packaging the config as a relocatable distribution needs
+a separate build/install test.
+
 ## Tools
 
 | Tool | Use it to… | Example request to Claude |
@@ -199,7 +284,46 @@ The `megacerebro-mcp` executable and `MEGACEREBRO_*` environment prefix are reta
 | `cerebro_leer` | Read one indexed knowledge reference | “Read the topic reference `…`.” |
 | `cerebro_buscar` | Search the local knowledge base | “Search the knowledge base for retry guidance.” |
 
-`ask_model` supports DeepSeek, OpenAI, xAI, and Gemini as configured; see `config/providers.yaml` and `list_providers` for the actual model IDs. The xAI integration returns a model response; it does not search X. `analyze_documents` uses Gemini's document API and only reads paths allowed by configuration.
+The repository ships DeepSeek, OpenAI, xAI, and Gemini entries for `ask_model`; additional HTTPS
+Chat Completions-compatible providers are configurable as described below. See
+`config/providers.yaml` and `list_providers` for the configured model IDs. The xAI integration
+returns a model response; it does not search X. `analyze_documents` uses Gemini's document API and
+only reads paths allowed by configuration.
+
+### Add an OpenAI Chat Completions-compatible endpoint
+
+The YAML `providers` map is extensible. `ask_model` uses one `AsyncOpenAI` client and can call an
+additional **HTTPS** endpoint that implements the OpenAI Chat Completions contract; it does not
+support arbitrary REST APIs or OpenAI Responses-only endpoints. The endpoint must accept the
+configured model ID and token parameter.
+
+Add an entry to `config/providers.yaml` (replace placeholders with values verified in that provider's
+official docs):
+
+```yaml
+providers:
+  my_gateway:
+    base_url: https://gateway.example.invalid/v1
+    api_key_env: CUSTOM_LLM_API_KEY
+    default_model: replace_with_verified_model_id
+    models: [replace_with_verified_model_id]
+```
+
+Set its key locally in the ignored `.env`; the value is stored under the configured key name and is
+included in log-secret masking:
+
+```dotenv
+MEGACEREBRO_PROVIDER_API_KEYS__CUSTOM_LLM_API_KEY=replace-locally
+```
+
+Then call `ask_model` with `provider="my_gateway"` and, if needed,
+`model="replace_with_verified_model_id"`. Provider and model selection is explicit on each call;
+the server does not route tasks automatically. `analyze_documents` remains Gemini-specific and
+`image_submit` remains fal.ai-specific.
+
+Add a verified `pricing` entry before relying on usage-cost reporting. If a custom model has no
+price entry, its recorded cost is unknown and the daily budget cannot count that call reliably.
+Pricing and daily caps are estimates, not hard provider billing controls.
 
 ### Short end-to-end demo
 

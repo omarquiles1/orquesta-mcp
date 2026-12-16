@@ -49,6 +49,19 @@ def test_mask_secrets():
     assert mask_secrets("https://x/v1?key=AIzaSyA0123456789012345678901") == "https://x/v1?key=***"
 
 
+def test_custom_provider_key_from_env_is_available_and_masked(tmp_path: Path, monkeypatch):
+    env_name = "MEGACEREBRO_PROVIDER_API_KEYS__CUSTOM_LLM_API_KEY"
+    monkeypatch.delenv(env_name, raising=False)
+    env_file = tmp_path / "custom.env"
+    env_file.write_text(f"{env_name}=custom-test-secret-0123456789\n", encoding="utf-8")
+
+    settings = Settings(_env_file=env_file)
+    secret = "custom-test-secret-0123456789"
+    assert settings.key("CUSTOM_LLM_API_KEY") == secret
+    assert secret in settings.secrets()
+    assert secret not in repr(settings)
+
+
 def test_log_formatter_masks():
     register_secrets(["fal-otra-clave-9999999999"])
     rec = logging.LogRecord("t", logging.INFO, __file__, 1, "clave=%s", ("fal-otra-clave-9999999999",), None)

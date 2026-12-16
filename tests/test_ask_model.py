@@ -6,6 +6,8 @@ import pytest
 from conftest import DEEPSEEK_KEY
 
 from megacerebro_mcp import server
+from megacerebro_mcp.log import register_secrets
+from megacerebro_mcp.settings import Provider
 
 
 def completion(text: str, finish: str = "stop", model: str = "deepseek-v4-pro") -> dict:
@@ -45,6 +47,26 @@ async def test_gemini_base_url_and_explicit_model(app, llm):
     out = await server.ask_model("gemini", "x", model="gemini-4-argon")
     assert str(llm.requests[-1].url) == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
     assert "gemini-4-argon (gemini)" in out
+
+
+async def test_custom_openai_compatible_provider(app, llm):
+    secret = "custom-test-secret-0123456789"
+    app.cfg.providers["custom_gateway"] = Provider(
+        base_url="https://models.example.invalid/v1",
+        api_key_env="CUSTOM_LLM_API_KEY",
+        default_model="verified-model-id",
+        models=["verified-model-id"],
+    )
+    app.settings.provider_api_keys["custom_llm_api_key"] = secret
+    register_secrets(app.settings.secrets())
+    llm.responses = [(200, completion("custom answer", model="verified-model-id"))]
+
+    out = await server.ask_model("custom_gateway", "hello")
+
+    assert out.startswith("custom answer")
+    assert str(llm.requests[-1].url) == "https://models.example.invalid/v1/chat/completions"
+    assert llm.requests[-1].headers["authorization"] == f"Bearer {secret}"
+    assert "custom_gateway [ok]" in await server.list_providers()
 
 
 async def test_missing_key(app, llm):

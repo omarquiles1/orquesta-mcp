@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _key(env: str) -> Any:
-    return Field(default=None, validation_alias=AliasChoices(env, env.lower()))
+    return Field(default=None, validation_alias=AliasChoices(env, env.lower()), repr=False)
 
 
 class Settings(BaseSettings):
@@ -22,6 +22,7 @@ class Settings(BaseSettings):
         env_file=ROOT / ".env",
         env_file_encoding="utf-8",
         env_prefix="MEGACEREBRO_",
+        env_nested_delimiter="__",
         extra="ignore",
         populate_by_name=True,
     )
@@ -31,6 +32,7 @@ class Settings(BaseSettings):
     xai_api_key: str | None = _key("XAI_API_KEY")
     gemini_api_key: str | None = _key("GEMINI_API_KEY")
     fal_key: str | None = _key("FAL_KEY")
+    provider_api_keys: dict[str, str] = Field(default_factory=dict, repr=False)
 
     providers_file: Path = ROOT / "config" / "providers.yaml"
     outputs_dir: Path = ROOT / "outputs"
@@ -39,12 +41,18 @@ class Settings(BaseSettings):
 
     def key(self, env_name: str) -> str | None:
         value = getattr(self, env_name.lower(), None)
+        if not isinstance(value, str) or not value.strip():
+            value = next(
+                (secret for name, secret in self.provider_api_keys.items() if name.casefold() == env_name.casefold()),
+                None,
+            )
         return value.strip() if isinstance(value, str) and value.strip() else None
 
     def secrets(self) -> list[str]:
         """Valores de todas las claves presentes (para enmascararlas en logs y errores)."""
         names = ("deepseek_api_key", "openai_api_key", "xai_api_key", "gemini_api_key", "fal_key")
-        return [v for v in (self.key(n) for n in names) if v]
+        names += tuple(self.provider_api_keys)
+        return list(dict.fromkeys(v for v in (self.key(n) for n in names) if v))
 
 
 class Price(BaseModel):
