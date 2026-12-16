@@ -7,7 +7,7 @@ create scheduled jobs, autonomous agents, or a 24/7 service.
 
 | Lane | Owns | Guardrail |
 |---|---|---|
-| Core and reliability | `src/`, `config/` | Stdio, jobs, retries, document permissions, and runtime limits |
+| Core and reliability | `src/`, `config/` | Stdio, jobs, retries, document permissions, and runtime limits; the `hygiene` runner lane permits behavior-preserving edits in `src/` only |
 | Tests and quality | `tests/` | Offline tests with mocks/fakes, Ruff, and pytest |
 | Visual documentation | `README.md`, `docs/` | Verified workflows, diagrams, tool descriptions, and user guidance |
 | Autoskills | `.github/skills/` | Short Copilot CLI skills based on evidence; no invented integrations |
@@ -19,6 +19,8 @@ Only change that registry when the MCP feature itself needs a skill entry.
 One lane owns each file during a work cycle. Do not have concurrent agents edit the same file.
 Cross-lane changes are serialized: agree on the behavior, let the owning lane edit its files, then
 hand off the verified result to the next lane.
+The round runner in `scripts/autonomous_round.sh` is maintainer-owned and is outside every round's
+write scope.
 
 ## Work cycle
 
@@ -40,6 +42,26 @@ hand off the verified result to the next lane.
    `scripts/smoke_test.py` or call paid providers as part of this cycle.
 6. **Publish deliberately:** Commit and push only when authorized. Never force-push or modify a
    different repository.
+
+## Guarded one-shot runner
+
+Run `scripts/autonomous_round.sh <lane>` from a clean `main` checkout on the configured
+`orquesta-mcp` origin. The runner fetches `origin/main` and refuses to proceed unless the local
+branch matches. Available lanes are `docs`, `tests`, `autoskills`, and `hygiene`; each prompt
+gets write permission only for its lane. The runner takes a Git-metadata lock so two rounds cannot
+overlap.
+
+The runner calls Copilot CLI once with `-p`, scopes writes to absolute paths under the chosen lane,
+denies shell, URL, and memory tools, disables temporary-directory access and built-in/configured MCP
+servers, and blocks reads and writes to `.env` and common credential files. It then checks
+the changed-file scope, scans the diff, and runs Ruff plus pytest. A failure leaves changes local and
+does not commit or push. A successful round commits and pushes only its selected lane to `main`;
+local Git hooks are skipped, and GitHub rejects a non-fast-forward push rather than being force-updated.
+The runner does not enable allow-all permissions; do not use it in a Copilot environment configured
+to allow all filesystem paths, since CLI tool rules are not an operating-system sandbox.
+
+Use `bash scripts/autonomous_round.sh --dry-run <lane>` to check the branch, worktree, remote, and
+MCP-list format without sending a Copilot prompt. This is a one-shot command, not a scheduler.
 
 ## Escalation and stopping
 

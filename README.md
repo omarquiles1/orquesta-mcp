@@ -53,7 +53,7 @@ Maintainer / coding assistant
 
 | Lane | Owns | Scope |
 |---|---|---|
-| Core and reliability | `src/`, `config/` | stdio, jobs, retries, document allow-lists, limits |
+| Core and reliability | `src/`, `config/` | stdio, jobs, retries, document allow-lists, limits; `hygiene` allows behavior-preserving edits in `src/` |
 | Tests and quality | `tests/` | Offline unit tests with mocks/fakes, Ruff, pytest |
 | Visual documentation | `README.md`, `docs/` | Accurate diagrams, tool guidance, setup, and limitations |
 | Autoskills | `.github/skills/` | Evidence-backed Copilot CLI skills; no invented compatibility |
@@ -86,9 +86,21 @@ Observe repo -> record evidence -> implement in owning lane
                                     `----> observe repo
 ```
 
-## Quickstart
+### One guarded round
 
-Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), and Claude Code.
+With Bash, Git, Python 3, `uv`, and Copilot CLI installed, run exactly one selected lane from a clean `main` checkout:
+
+```sh
+bash scripts/autonomous_round.sh docs
+# or: tests | autoskills | hygiene
+```
+
+The runner makes one `copilot -p` call, scopes file writes to that lane, disables configured MCP servers and denies shell/URL tools. It never runs provider APIs or the live smoke test. Ruff and mocked pytest must both pass before it creates one commit and pushes to `origin/main`; failures leave changes local. Use `--dry-run <lane>` to check preconditions without a Copilot prompt. The runner is guarded by a Git lock and refuses dirty or out-of-date checkouts.
+
+## Quickstart (under five minutes)
+
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), and Claude Code. This gets the
+server installed and connected; provider keys are only needed for paid provider operations.
 
 ```sh
 git clone https://github.com/omarquiles1/orquesta-mcp.git
@@ -104,6 +116,15 @@ Copy-Item .env.example .env
 ```
 
 Add only the provider keys for tools you intend to use to `.env`. The server starts without them; a tool requiring a missing key reports which variable to set. **Calls to external providers may incur charges on your provider account.** This project does not include provider credits. Tests use mocks and do not call provider APIs.
+
+For a no-provider, no-charge check, run the offline suite:
+
+```sh
+uv run ruff check
+uv run pytest -q
+```
+
+In Claude Code, `list_providers` checks the local configuration without making a provider request.
 
 Review `config/providers.yaml` before connecting the server. In particular, `documents.allowed_dirs` defaults to `./documents` relative to the repository root; create that folder or set the list to directories you explicitly trust. Files outside those paths are rejected.
 
@@ -139,6 +160,26 @@ The `megacerebro-mcp` executable and `MEGACEREBRO_*` environment prefix are reta
 | `cerebro_buscar` | Search the local knowledge base | “Search the knowledge base for retry guidance.” |
 
 `ask_model` supports DeepSeek, OpenAI, xAI, and Gemini as configured; see `config/providers.yaml` and `list_providers` for the actual model IDs. The xAI integration returns a model response; it does not search X. `analyze_documents` uses Gemini's document API and only reads paths allowed by configuration.
+
+### Short end-to-end demo
+
+These are real provider operations, not part of the free test suite. Add the relevant provider keys
+to `.env`, check your provider's billing, and put a document in an allowed directory before trying
+the corresponding prompt:
+
+```text
+1. "Use ask_model with the deepseek provider to review this design: [paste a short design].
+   Return the top three risks and one alternative."
+2. "Use analyze_documents on documents/sample.pdf and summarize its recommendations."
+3. "Use image_submit to create a simple blue-and-white illustration of a message queue.
+   Then poll the returned job_id with job_status until it completes."
+```
+
+The document example requires `documents/` (or another configured allowed directory) and an
+accessible `sample.pdf`. Image generation uses the configured fal.ai queue. `image_submit` and
+long-running model/document requests return a `job_id`; poll with `job_status` rather than waiting
+for a long tool call. All three provider operations may incur charges. By contrast,
+`uv run pytest -q` uses mocks, and `list_providers` does not call a provider.
 
 ## Async jobs and state
 
@@ -205,4 +246,15 @@ The test suite uses mocks and does not make network or provider API calls. Do no
 - The job store is a local JSON file, not a distributed queue.
 - Image generation depends on the configured fal.ai queue; document analysis depends on Gemini.
 - There is no automatic model selection, agent delegation, X search, or guaranteed completion time for provider-side jobs.
-- Possible future work: improve portable client setup docs, expand provider-independent job observability, and evaluate a native skill format only when its required compatibility is verified.
+- Open work: expand provider-independent job observability and improve portable client setup docs. Any skill-format integration remains conditional on verified client compatibility.
+
+When comparing future designs, require evidence rather than marketing claims: the existing offline
+tests must remain provider-free, tools must respect the configured deadline and allowed directories,
+persisted job state must remain inspectable after restart, and stdout must remain reserved for the stdio protocol. The
+repository does not currently publish comparative benchmarks or claim superiority on throughput.
+
+## Release
+
+[`CHANGELOG.md`](CHANGELOG.md) contains a draft for a proposed first public release, `v0.1.0`.
+It is a notes draft only; the package metadata currently reports version `0.3.0`, so reconcile the
+version and verify the notes against the tagged commit before publishing a release.
