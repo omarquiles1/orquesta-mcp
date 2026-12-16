@@ -24,7 +24,7 @@ repo_root="$(cd "$script_dir/.." && pwd -P)"
 cd "$repo_root"
 
 git_root="$(git rev-parse --show-toplevel 2>/dev/null)" || fail "Run this script from a Git checkout."
-[[ "$git_root" == "$repo_root" ]] || fail "The script must run from its own repository root."
+[[ "$git_root" -ef "$repo_root" ]] || fail "The script must run from its own repository root."
 [[ "$(git branch --show-current)" == "main" ]] || fail "This round only publishes from main."
 
 origin_url="$(git remote get-url origin 2>/dev/null)" || fail "The origin remote is required."
