@@ -22,6 +22,25 @@ async def test_ask_model_anota_tokens_y_coste_estimado(app, llm):
     assert abs(f["coste_usd"] - (12 * precio.input + 3 * precio.output) / 1e6) < 1e-9
 
 
+async def test_variant_response_model_uses_requested_model_price(app, llm):
+    actual = "deepseek-v4-pro-2026-12-01"
+    requested = "deepseek-v4-pro"
+    precio = app.cfg.providers["deepseek"].pricing[requested]
+    coste_esperado = round((12 * precio.input + 3 * precio.output) / 1_000_000, 9)
+    app.cfg.defaults.presupuesto_diario_usd = coste_esperado
+    llm.responses = [(200, completion("hola", model=actual))]
+
+    out = await server.ask_model("deepseek", "di hola")
+
+    fila = app.gasto.filas()[0]
+    assert "proveedor informó" in out and "tarifa: deepseek-v4-pro" in out
+    assert fila["modelo"] == actual and fila["modelo_solicitado"] == requested
+    assert fila["modelo_tarifa"] == requested
+    assert fila["coste_usd"] == coste_esperado
+    assert (await server.ask_model("deepseek", "otra")).startswith("ERROR: Presupuesto diario agotado")
+    assert len(llm.requests) == 1
+
+
 async def test_tope_diario_corta_antes_de_llamar(app, llm):
     app.cfg.defaults.presupuesto_diario_usd = 0.5
     app.gasto.anotar("ask_model", "deepseek", "deepseek-v4-pro", 1, 1, 0.6)
@@ -29,6 +48,25 @@ async def test_tope_diario_corta_antes_de_llamar(app, llm):
     assert out.startswith("ERROR: Presupuesto diario agotado") and "presupuesto_diario_usd" in out
     assert llm.requests == []                                    # no se pagó nada
     assert "0.6000/0.50 USD" in await server.list_providers()
+
+
+async def test_tope_rechaza_registros_sin_coste_estimado(app, llm):
+    app.cfg.defaults.presupuesto_diario_usd = 1.0
+    app.gasto.anotar("ask_model", "custom", "unpriced", 1, 1, None)
+
+    out = await server.ask_model("deepseek", "x")
+
+    assert out.startswith("ERROR: Hay 1 llamada(s) de hoy sin coste estimado")
+    assert llm.requests == []
+
+
+async def test_tope_rechaza_modelo_solicitado_sin_tarifa(app, llm):
+    app.cfg.defaults.presupuesto_diario_usd = 1.0
+
+    out = await server.ask_model("deepseek", "x", model="unpriced-model")
+
+    assert out.startswith("ERROR: No hay precio configurado para deepseek/unpriced-model")
+    assert llm.requests == []
 
 
 async def test_sin_tope_por_defecto(app, llm):

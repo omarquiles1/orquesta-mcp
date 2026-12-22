@@ -5,6 +5,7 @@ El SDK mcp 2.x renombró FastMCP a MCPServer; la API de decoradores es la misma.
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -15,7 +16,7 @@ from mcp.server.mcpserver import MCPServer
 from .cerebro import Cerebro, CerebroError
 from .documents import DocumentAnalyzer
 from .gasto import Gasto
-from .images import FalClient
+from .images import AmbiguousSubmitError, FalClient
 from .jobs import JobRecord, JobStore
 from .log import register_secrets, setup_logging
 from .providers import LLMRouter
@@ -32,7 +33,7 @@ mcp = MCPServer(
         "Caja de herramientas para consultar otros modelos (DeepSeek, OpenAI, xAI, Gemini), analizar "
         "documentos locales con Gemini, generar imágenes con fal.ai y consultar el cerebro (base de "
         "conocimiento local: cerebro_indice, cerebro_leer, cerebro_buscar). Tú decides qué usar; el servidor solo "
-        "ejecuta. consumo muestra lo gastado en otros modelos (sin coste). skills_buscar/skills_leer: "
+        "ejecuta. consumo muestra el gasto estimado registrado (sin coste). skills_buscar/skills_leer: "
         "registro de skills (como mucho 5 por tarea, sin borradores ni obsoletas). "
         "Ninguna herramienta bloquea más de ~25 s: si la respuesta es 'PENDIENTE job_id=…', consulta "
         "después con job_status. Los errores llegan como texto que empieza por 'ERROR' e indican qué hacer."
@@ -115,14 +116,24 @@ async def ask_model(provider: str, prompt: str, system: str | None = None, model
         p = app.router.provider(name)
 
         app.gasto.comprobar(app.cfg.defaults.presupuesto_diario_usd)
+        requested_model = model or p.default_model
+        if app.cfg.defaults.presupuesto_diario_usd is not None and requested_model not in p.pricing:
+            raise ToolError(f"No hay precio configurado para {name}/{requested_model}; no puedo aplicar "
+                            "presupuesto_diario_usd con seguridad. Actualiza pricing en config/providers.yaml.")
 
         async def text() -> str:
-            r = await app.router.ask(name, prompt, system, model)
+            r = await app.router.ask(name, prompt, system, requested_model)
             if not hasattr(r, "cost_usd"):          # dobles de test que solo saben render()
                 return r.render()
             coste = r.cost_usd(p)
-            app.gasto.anotar("ask_model", name, r.model, r.tokens_in, r.tokens_out, coste, r.latency_s)
-            return r.render() + ("" if coste is None else f" · coste ≈ {coste:.5f} USD")
+            modelo_tarifa = r.pricing_model(p)
+            app.gasto.anotar(
+                "ask_model", name, r.model, r.tokens_in, r.tokens_out, coste, r.latency_s,
+                modelo_solicitado=r.requested_model, modelo_tarifa=modelo_tarifa,
+            )
+            tarifa = f" · tarifa: {modelo_tarifa}" if modelo_tarifa else ""
+            estimacion = "" if coste is None else f" · coste ≈ {coste:.5f} USD{tarifa}"
+            return r.render() + estimacion
 
         return await app.jobs.run_with_deadline(
             "ask", name, model or p.default_model, prompt, text(), app.cfg.defaults.tool_deadline_s
@@ -151,6 +162,12 @@ async def analyze_documents(paths: list[str], question: str) -> str:
     async def run() -> str:
         app = get_app()
         app.gasto.comprobar(app.cfg.defaults.presupuesto_diario_usd)
+        if app.cfg.defaults.presupuesto_diario_usd is not None:
+            gemini = app.cfg.providers.get("gemini")
+            model = app.cfg.documents.model
+            if gemini is None or model not in gemini.pricing:
+                raise ToolError(f"No hay precio configurado para gemini/{model}; no puedo aplicar "
+                                "presupuesto_diario_usd con seguridad. Actualiza pricing en config/providers.yaml.")
 
         async def coro() -> str:
             texto = await app.docs.analyze(paths, question)
@@ -158,10 +175,15 @@ async def analyze_documents(paths: list[str], question: str) -> str:
             if uso:
                 modelo, tin, tout, lat = uso
                 g = app.cfg.providers.get("gemini")
-                precio = g.pricing.get(modelo) if g else None
+                modelo_tarifa = modelo if g and modelo in g.pricing else app.cfg.documents.model
+                precio = g.pricing.get(modelo_tarifa) if g and modelo_tarifa else None
                 coste = (None if precio is None or tin is None or tout is None
                          else (tin * precio.input + tout * precio.output) / 1_000_000)
-                app.gasto.anotar("analyze_documents", "gemini", modelo, tin, tout, coste, lat)
+                app.gasto.anotar(
+                    "analyze_documents", "gemini", modelo, tin, tout, coste, lat,
+                    modelo_solicitado=app.cfg.documents.model if modelo != app.cfg.documents.model else None,
+                    modelo_tarifa=modelo_tarifa if precio else None,
+                )
             return texto
         return await app.jobs.run_with_deadline(
             "docs", "gemini", app.cfg.documents.model, question, coro(), app.cfg.defaults.tool_deadline_s
@@ -177,20 +199,43 @@ async def image_submit(prompt: str, model: str | None = None) -> str:
     Cuándo usarla: hace falta un archivo de imagen nuevo (ilustración, prototipo visual, portada).
     Cuándo NO: para diagramas exactos o gráficos de datos (mejor código: SVG, matplotlib…), ni para
     editar imágenes existentes. Cada sesión tiene un presupuesto máximo de imágenes (por defecto 20).
+    El envío no se reintenta automáticamente: un timeout puede ocurrir después de que fal.ai acepte
+    la petición; comprueba la cola del proveedor antes de volver a enviarla.
 
     Args:
         prompt: descripción de la imagen (mejor en inglés para los modelos FLUX).
         model: endpoint de fal opcional (p. ej. fal-ai/flux/schnell, fal-ai/flux-2-pro).
 
-    Devuelve: 'job_id=img-…'. Luego llama a job_status(job_id) hasta que diga COMPLETADO; entonces
-    devuelve la ruta del PNG en outputs/images/ (nunca base64).
+    Devuelve: 'job_id=img-…' y coste estimado si hay una tarifa configurada. Luego llama a
+    job_status(job_id) hasta que diga COMPLETADO; entonces devuelve la ruta en outputs/images/.
     """
     async def run() -> str:
         app = get_app()
         m = app.fal.resolve_model(model)
-        remote = await asyncio.wait_for(app.fal.submit(prompt, m), app.cfg.defaults.tool_deadline_s)
+        coste = app.cfg.images.pricing.get(m)
+        if app.cfg.defaults.presupuesto_diario_usd is not None and coste is None:
+            raise ToolError(f"No hay precio estimado para fal/{m}; no puedo aplicar presupuesto_diario_usd "
+                            "con seguridad. Actualiza images.pricing en config/providers.yaml.")
+        app.gasto.comprobar(app.cfg.defaults.presupuesto_diario_usd, reserva_usd=coste or 0.0)
+        start = time.perf_counter()
+        try:
+            remote = await asyncio.wait_for(app.fal.submit(prompt, m), app.cfg.defaults.tool_deadline_s)
+        except AmbiguousSubmitError:
+            app.gasto.anotar("image_submit", "fal", m, None, None, coste, time.perf_counter() - start,
+                             imagenes=1, estado="indeterminado")
+            raise
+        except TimeoutError as e:
+            app.fal.submitted += 1
+            app.gasto.anotar("image_submit", "fal", m, None, None, coste, time.perf_counter() - start,
+                             imagenes=1, estado="indeterminado")
+            raise ToolError("Timeout al enviar la imagen; pudo aceptarse. No se reintentó para evitar "
+                            "duplicados. Comprueba la cola de fal.ai antes de volver a enviarla.") from e
+        app.gasto.anotar("image_submit", "fal", m, None, None, coste, time.perf_counter() - start,
+                         imagenes=1, estado="encolada")
         job = app.jobs.create("image", "fal", m, prompt, remote=remote)
-        return f"job_id={job.job_id}\nmodelo={m}\nConsulta el estado con job_status('{job.job_id}')."
+        estimate = "" if coste is None else f"\ncoste estimado ≈ {coste:.4f} USD"
+        return (f"job_id={job.job_id}\nmodelo={m}{estimate}\n"
+                f"Consulta el estado con job_status('{job.job_id}').")
 
     return await _safe(run)
 
@@ -292,7 +337,7 @@ async def list_providers() -> str:
         doc, img = app.cfg.documents, app.cfg.images
         lines.append(f"analyze_documents [{ok(doc.api_key_env)}] modelo={doc.model} · máx {doc.max_file_mb:.0f} MB "
                      f"· carpetas: {', '.join(str(p) for p in doc.allowed_dirs)}")
-        lines.append(f"image_submit [{ok(img.api_key_env)}] defecto={img.default_model} · usadas "
+        lines.append(f"image_submit [{ok(img.api_key_env)}] defecto={img.default_model} · encoladas o ambiguas "
                      f"{app.fal.submitted}/{img.max_images_per_session} esta sesión")
         lines.append(f"límites: max_tokens={d.max_tokens} · timeout={d.timeout_s:.0f} s · plazo herramienta="
                      f"{d.tool_deadline_s:.0f} s · reintentos={d.max_retries} · presupuesto diario="
@@ -305,8 +350,8 @@ async def list_providers() -> str:
 
 @mcp.tool()
 async def consumo(dias: int = 30) -> str:
-    """Gasto en otros modelos (ask_model y analyze_documents) por proveedor y modelo, y el de hoy frente
-    al tope diario. Sin red ni coste.
+    """Gasto estimado registrado (modelos, documentos e imágenes) y el de hoy frente al tope diario.
+    Sin red ni coste.
 
     Cuándo usarla: antes de una tanda de llamadas de pago, para decidir si merece la pena otro modelo,
     o si una herramienta responde que el presupuesto diario está agotado.
@@ -315,8 +360,8 @@ async def consumo(dias: int = 30) -> str:
     Args:
         dias: ventana en días (por defecto 30).
 
-    Devuelve: total, llamadas y tokens por proveedor/modelo, con coste estimado según la tabla
-    pricing de config/providers.yaml (los modelos sin precio se marcan).
+    Devuelve: total, llamadas, tokens e imágenes por proveedor/modelo, con coste estimado según
+    config/providers.yaml (los modelos sin precio se marcan).
     """
     async def run() -> str:
         app = get_app()

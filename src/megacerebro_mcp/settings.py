@@ -1,14 +1,49 @@
 """Configuración: claves desde .env (pydantic-settings); proveedores y límites desde YAML."""
 
+import sysconfig
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import AliasChoices, BaseModel, Field, PositiveFloat, PositiveInt, ValidationError, field_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    Field,
+    PositiveFloat,
+    PositiveInt,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
+SOURCE_CONFIG = ROOT / "config" / "providers.yaml"
+
+
+def runtime_root() -> Path:
+    """Checkout root in development; working directory for an installed package."""
+    return ROOT if SOURCE_CONFIG.is_file() else Path.cwd()
+
+
+def default_providers_file() -> Path:
+    if SOURCE_CONFIG.is_file():
+        return SOURCE_CONFIG
+    project_config = Path.cwd() / "config" / "providers.yaml"
+    if project_config.is_file():
+        return project_config
+    return Path(sysconfig.get_path("data")) / "providers.yaml"
+
+
+def _config_base_dir(path: Path) -> Path:
+    resolved = path.expanduser().resolve()
+    packaged_config = Path(sysconfig.get_path("data")) / "providers.yaml"
+    if resolved == packaged_config.resolve() and not SOURCE_CONFIG.is_file():
+        return Path.cwd().resolve()
+    if resolved.parent.name == "config":
+        return resolved.parent.parent
+    return resolved.parent
 
 
 def _key(env: str) -> Any:
@@ -19,7 +54,7 @@ class Settings(BaseSettings):
     """Secretos y rutas. Los límites viven en config/providers.yaml."""
 
     model_config = SettingsConfigDict(
-        env_file=ROOT / ".env",
+        env_file=".env",
         env_file_encoding="utf-8",
         env_prefix="MEGACEREBRO_",
         env_nested_delimiter="__",
@@ -34,9 +69,9 @@ class Settings(BaseSettings):
     fal_key: str | None = _key("FAL_KEY")
     provider_api_keys: dict[str, str] = Field(default_factory=dict, repr=False)
 
-    providers_file: Path = ROOT / "config" / "providers.yaml"
-    outputs_dir: Path = ROOT / "outputs"
-    log_file: Path = ROOT / "logs" / "orquesta-mcp.log"
+    providers_file: Path = Field(default_factory=default_providers_file)
+    outputs_dir: Path = Field(default_factory=lambda: runtime_root() / "outputs")
+    log_file: Path = Field(default_factory=lambda: runtime_root() / "logs" / "orquesta-mcp.log")
     log_level: str = "INFO"
 
     def key(self, env_name: str) -> str | None:
@@ -66,7 +101,7 @@ class Defaults(BaseModel):
     tool_deadline_s: PositiveFloat = 22
     max_retries: int = Field(default=3, ge=0, le=10)
     retry_base_s: float = Field(default=0.5, ge=0)
-    # Tope de gasto diario en ask_model + analyze_documents (USD, estimado con pricing). None = sin tope.
+    # Tope diario estimado en modelos, documentos e imágenes (USD). None = sin tope.
     presupuesto_diario_usd: PositiveFloat | None = None
 
 
@@ -105,9 +140,10 @@ class DocumentsConfig(BaseModel):
 
     @field_validator("allowed_dirs")
     @classmethod
-    def _resolve(cls, v: list[Path]) -> list[Path]:
+    def _resolve(cls, v: list[Path], info: ValidationInfo) -> list[Path]:
         paths = [Path(p).expanduser() for p in v]
-        return [p.resolve() if p.is_absolute() else (ROOT / p).resolve() for p in paths]
+        base_dir = Path((info.context or {}).get("base_dir", runtime_root()))
+        return [p.resolve() if p.is_absolute() else (base_dir / p).resolve() for p in paths]
 
 
 class ImagesConfig(BaseModel):
@@ -117,7 +153,7 @@ class ImagesConfig(BaseModel):
     models: list[str] = []
     timeout_s: PositiveFloat = 10
     max_images_per_session: int = Field(default=20, ge=0)
-    pricing: dict[str, float] = {}
+    pricing: dict[str, PositiveFloat] = {}
 
 
 class CerebroConfig(BaseModel):
@@ -127,9 +163,10 @@ class CerebroConfig(BaseModel):
 
     @field_validator("dir")
     @classmethod
-    def _resolve(cls, v: Path) -> Path:
+    def _resolve(cls, v: Path, info: ValidationInfo) -> Path:
         p = Path(v).expanduser()
-        return (p if p.is_absolute() else ROOT / p).resolve()
+        base_dir = Path((info.context or {}).get("base_dir", runtime_root()))
+        return (p if p.is_absolute() else base_dir / p).resolve()
 
 
 class SkillsConfig(BaseModel):
@@ -137,9 +174,10 @@ class SkillsConfig(BaseModel):
 
     @field_validator("dir")
     @classmethod
-    def _resolve(cls, v: Path) -> Path:
+    def _resolve(cls, v: Path, info: ValidationInfo) -> Path:
         p = Path(v).expanduser()
-        return (p if p.is_absolute() else ROOT / p).resolve()
+        base_dir = Path((info.context or {}).get("base_dir", runtime_root()))
+        return (p if p.is_absolute() else base_dir / p).resolve()
 
 
 class ProvidersConfig(BaseModel):
@@ -155,11 +193,13 @@ class ConfigError(Exception):
     """config/providers.yaml ausente o inválido."""
 
 
-def load_providers(path: Path) -> ProvidersConfig:
+def load_providers(path: Path, *, base_dir: Path | None = None) -> ProvidersConfig:
+    path = path.expanduser().resolve()
     try:
         with open(path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
-        return ProvidersConfig.model_validate(data)
+        root = (base_dir or _config_base_dir(path)).expanduser().resolve()
+        return ProvidersConfig.model_validate(data, context={"base_dir": root})
     except FileNotFoundError as e:
         raise ConfigError(f"No existe {path}") from e
     except yaml.YAMLError as e:

@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from .retry import ToolError, explain, with_retries
+from .retry import ToolError, explain, status_of, with_retries
 from .settings import ProvidersConfig, Settings
 
 log = logging.getLogger(__name__)
@@ -18,6 +18,10 @@ log = logging.getLogger(__name__)
 PROVIDER = "fal"
 MODEL_RE = re.compile(r"^[\w.-]+(/[\w.-]+)+$")
 EXT_BY_MIME = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
+
+
+class AmbiguousSubmitError(ToolError):
+    """Un envío de imagen pudo aceptarse, pero el cliente no recibió su confirmación."""
 
 
 def slugify(text: str, max_len: int = 40) -> str:
@@ -67,16 +71,29 @@ class FalClient:
         headers = {"Authorization": f"Key {self._key()}"} if auth else None
 
         async def once() -> httpx.Response:
-            r = await self._http.request(method, url, headers=headers, **kw)
+            r = await self._http.request(method, url, headers=headers, follow_redirects=method != "POST", **kw)
             r.raise_for_status()
             return r
 
         try:
+            if method == "POST":
+                return await once()
             return await with_retries(once, retries=self.defaults.max_retries, base=self.defaults.retry_base_s,
                                       what=f"fal {method}")
         except Exception as e:
-            raise ToolError(explain(e, provider=PROVIDER, key_env=self.cfg.api_key_env, model=model,
-                                    timeout_s=self.cfg.timeout_s, retries=self.defaults.max_retries)) from e
+            message = explain(e, provider=PROVIDER, key_env=self.cfg.api_key_env, model=model,
+                              timeout_s=self.cfg.timeout_s,
+                              retries=0 if method == "POST" else self.defaults.max_retries)
+            if method == "POST":
+                status = status_of(e)
+                ambiguous = isinstance(e, httpx.TransportError) or (status is not None and status >= 500)
+                if ambiguous:
+                    raise AmbiguousSubmitError(
+                        f"{message} El envío pudo aceptarse; no se reintentó para evitar duplicados. "
+                        "Comprueba la cola de fal.ai antes de volver a enviarlo."
+                    ) from e
+                raise ToolError(f"{message} No se reintentó automáticamente para evitar duplicados.") from e
+            raise ToolError(message) from e
 
     def resolve_model(self, model: str | None) -> str:
         model = (model or self.cfg.default_model).strip().strip("/")
@@ -92,11 +109,31 @@ class FalClient:
             raise ToolError(f"Presupuesto de imágenes de esta sesión agotado ({limit}). "
                             "Sube images.max_images_per_session en config/providers.yaml o reinicia el servidor.")
         self._key()
-        r = await self._call("POST", f"{self.cfg.queue_url}/{model}", json={"prompt": prompt}, model=model)
-        data = r.json()
-        missing = [k for k in ("request_id", "status_url", "response_url") if k not in data]
-        if missing:
-            raise ToolError(f"Respuesta inesperada de fal.ai (faltan {missing}).")
+        try:
+            r = await self._call("POST", f"{self.cfg.queue_url}/{model}", json={"prompt": prompt}, model=model)
+            data = r.json()
+            if not isinstance(data, dict):
+                raise AmbiguousSubmitError(
+                    "fal.ai aceptó el envío pero devolvió una respuesta inválida; comprueba la cola antes "
+                    "de volver a enviarlo."
+                )
+            missing = [k for k in ("request_id", "status_url", "response_url") if k not in data]
+            invalid = [k for k in ("request_id", "status_url", "response_url")
+                       if k in data and (not isinstance(data[k], str) or not data[k])]
+            if missing or invalid:
+                raise AmbiguousSubmitError(
+                    f"fal.ai aceptó el envío pero faltan {missing} o son inválidos {invalid}; "
+                    "comprueba la cola antes "
+                    "de volver a enviarlo."
+                )
+        except ValueError as e:
+            self.submitted += 1
+            raise AmbiguousSubmitError(
+                "fal.ai aceptó el envío pero devolvió JSON inválido; comprueba la cola antes de volver a enviarlo."
+            ) from e
+        except AmbiguousSubmitError:
+            self.submitted += 1
+            raise
         self.submitted += 1
         return {k: str(data[k]) for k in ("request_id", "status_url", "response_url")}
 

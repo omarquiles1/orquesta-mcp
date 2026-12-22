@@ -22,9 +22,20 @@ class AskResult:
     tokens_out: int | None
     latency_s: float
     truncated: bool = False
+    requested_model: str | None = None
+
+    def pricing_model(self, provider: Provider) -> str | None:
+        if self.requested_model and self.model != self.requested_model:
+            return self.requested_model if self.requested_model in provider.pricing else None
+        if self.model in provider.pricing:
+            return self.model
+        if self.requested_model in provider.pricing:
+            return self.requested_model
+        return None
 
     def cost_usd(self, provider: Provider) -> float | None:
-        price = provider.pricing.get(self.model)
+        price_model = self.pricing_model(provider)
+        price = provider.pricing.get(price_model) if price_model else None
         if price is None or self.tokens_in is None or self.tokens_out is None:
             return None
         return (self.tokens_in * price.input + self.tokens_out * price.output) / 1_000_000
@@ -35,6 +46,9 @@ class AskResult:
         meta = (f"modelo: {self.model} ({self.provider}) · tokens: {tin} entrada / {tout} salida · "
                 f"latencia: {self.latency_s:.1f} s")
         warn = "\n[AVISO: respuesta truncada por max_tokens]" if self.truncated else ""
+        if self.requested_model and self.model != self.requested_model:
+            warn += (f"\n[AVISO: se solicitó '{self.requested_model}' pero el proveedor informó "
+                     f"'{self.model}'; revisa consumo para ver la tarifa usada.]")
         return f"{self.text}{warn}\n\n---\n{meta}"
 
 
@@ -100,6 +114,10 @@ class LLMRouter:
             tokens_out=usage.completion_tokens if usage else None,
             latency_s=latency,
             truncated=choice.finish_reason == "length",
+            requested_model=model,
         )
+        if result.model != model:
+            log.warning("%s informó modelo %s para solicitud %s; el coste se estima con la tarifa solicitada",
+                        name, result.model, model)
         log.info("%s/%s in=%s out=%s %.1fs", name, result.model, result.tokens_in, result.tokens_out, latency)
         return result

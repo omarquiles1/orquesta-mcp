@@ -1,14 +1,13 @@
 # Configuración de orquesta-mcp. Aquí NUNCA van claves: solo el nombre de la variable de
 # entorno (api_key_env) que las contiene en .env.
 #
-# Fuentes comprobadas el 2026-10-30:
-#   deepseek: https://api-docs.deepseek.com/   y   /quick_start/pricing
-#   openai:   https://developers.openai.com/api/docs/models   y   /docs/pricing
-#   xai:      https://docs.x.ai/docs/models    y   /docs/api-reference
-#   gemini:   https://ai.google.dev/gemini-api/docs/models  /docs/openai  /docs/pricing
-#   fal:      https://fal.ai/docs/model-apis/model-endpoints/queue
-# Precios en USD por millón de tokens (prompt corto). Solo sirven para que smoke_test
-# calcule un coste aproximado.
+# Fuentes comprobadas el 2026-12-16:
+#   DeepSeek: https://api-docs.deepseek.com/quick_start/pricing/
+#   OpenAI:   https://developers.openai.com/api/docs/pricing (tarifas estándar conservadoras)
+#   xAI:      https://docs.x.ai/developers/models (tarifas largas, >=200k tokens)
+#   Gemini:   https://ai.google.dev/gemini-api/docs/models y /docs/pricing
+#   fal:      https://fal.ai/models/fal-ai/flux/schnell
+# Precios estimados en USD por millón de tokens o por imagen; pueden variar por caché, tier y resolución.
 
 defaults:
   max_tokens: 4096          # tope de salida por llamada de ask_model
@@ -33,29 +32,29 @@ providers:
     default_model: gpt-6.1-sol
     models: [gpt-6-astra, gpt-6.1-sol, gpt-6.1-terra, gpt-6-luna]
     max_tokens_param: max_completion_tokens   # max_tokens está obsoleto en OpenAI
-    pricing:
-      gpt-6-astra: {input: 10.00, output: 50.00}
-      gpt-6.1-sol: {input: 2.00, output: 10.00}
-      gpt-6.1-terra: {input: 1.00, output: 5.00}
-      gpt-6-luna: {input: 0.10, output: 0.50}
+    pricing:                # tarifas estándar de contexto largo; no descuentan caché
+      gpt-6-astra: {input: 20.00, output: 75.00}
+      gpt-6.1-sol: {input: 4.00, output: 15.00}
+      gpt-6.1-terra: {input: 2.00, output: 7.50}
+      gpt-6-luna: {input: 0.20, output: 0.75}
   xai:
     base_url: https://api.x.ai/v1
     api_key_env: XAI_API_KEY
     default_model: grok-4.7
     models: [grok-4.7, grok-4.6, grok-4.20-0309-reasoning, grok-4.20-0309-non-reasoning]
-    pricing:
-      grok-4.7: {input: 2.00, output: 6.00}
-      grok-4.6: {input: 2.00, output: 6.00}
-      grok-4.20-0309-reasoning: {input: 1.25, output: 2.50}
-      grok-4.20-0309-non-reasoning: {input: 1.25, output: 2.50}
+    pricing:                # tarifa larga (>=200k tokens); debajo de ese umbral cuesta la mitad
+      grok-4.7: {input: 4.00, output: 12.00}
+      grok-4.6: {input: 4.00, output: 12.00}
+      grok-4.20-0309-reasoning: {input: 2.50, output: 5.00}
+      grok-4.20-0309-non-reasoning: {input: 2.50, output: 5.00}
   gemini:
     base_url: https://generativelanguage.googleapis.com/v1beta/openai/
     api_key_env: GEMINI_API_KEY
     default_model: gemini-3.8-flash
     models: [gemini-4-argon, gemini-3.8-flash, gemini-3.5-flash-lite]
-    pricing:                # argon sube a 4/20 el 1/12/2026; 3.8-flash a 1.5/7.5 el 1/1/2027
-      gemini-4-argon: {input: 2.00, output: 10.00}
-      gemini-3.8-flash: {input: 0.75, output: 3.75}
+    pricing:                # 3.8-flash usa tarifa futura conservadora: hasta 2026-12-31 es 0.75/3.75
+      gemini-4-argon: {input: 4.00, output: 20.00}
+      gemini-3.8-flash: {input: 1.50, output: 7.50}
       gemini-3.5-flash-lite: {input: 0.30, output: 2.50}
 
 # analyze_documents: SDK google-genai nativo (NO el endpoint compatible con OpenAI).

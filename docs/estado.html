@@ -42,8 +42,9 @@ blockquote{margin:8px 0; padding:8px 12px; background:#F2EEE2; border-left:3px s
 <code>cerebro_leer</code> y <code>cerebro_buscar</code>, sin red ni coste. JARVIS carga
 <code>cerebro.py</code> como archivo y mete en el prompt de cada agente su guía
 (<code>guias/investigar|implementar|revisar</code>). <code>ask_model</code> admite endpoints adicionales
-compatibles con OpenAI Chat Completions usando claves dinámicas en el entorno. Pasan los 82 tests
-offline y ruff no da avisos.
+compatibles con OpenAI Chat Completions usando claves dinámicas en el entorno. Pasan los 90 tests
+offline y ruff no da avisos. El wheel incluye su configuración por defecto y el gasto local registra
+imágenes y discrepancias de modelo; submit no reintenta peticiones ambiguas.
 Se añaden guías manuales para investigación, selección de harnesses y recetas con trazabilidad de
 fuentes; no son conectores ni automatizaciones del servidor.
 <span class="pend">Aún no se ha probado con claves reales.</span></blockquote>
@@ -53,7 +54,7 @@ fuentes; no son conectores ni automatizaciones del servidor.
 <tr><td>Código</td><td>Checkout local (la ruta depende de cada instalación) · Python, tests y <code>conocimiento/</code></td></tr>
 <tr><td>Repositorio</td><td><code>orquesta-mcp</code> (antes <code>megacerebro-mcp</code>), rama <code>main</code></td></tr>
 <tr><td>Stack</td><td>Python 3.12 · uv (<code>pyproject.toml</code> + <code>uv.lock</code>) · <code>mcp</code> 2.3 (<code>MCPServer</code>) · openai 3.41 · google-genai 2.34 · httpx · pydantic-settings · ruff</td></tr>
-<tr><td>Tests</td><td><span class="ok">80/80</span> y <code>ruff check</code> limpio. Sin red ni créditos; uno arranca el servidor real por stdio sin claves</td></tr>
+<tr><td>Tests</td><td><span class="ok">90/90</span> y <code>ruff check</code> limpio. Sin llamadas a proveedores; incluye mocks de costes, timeouts e instalación</td></tr>
 <tr><td>Prueba con claves reales</td><td><span class="pend">Pendiente</span>: hay que rellenar <code>.env</code> y ejecutar <code>scripts/smoke_test.py</code> (tabla OK/FALLO, latencia y coste)</td></tr>
 <tr><td>Registro en Claude Code</td><td><span class="pend">Pendiente</span> (comando <code>claude mcp add</code> en el README)</td></tr>
 <tr><td>Madurez</td><td>v0.2 robusta, sin uso real todavía</td></tr>
@@ -152,12 +153,12 @@ fuentes; no son conectores ni automatizaciones del servidor.
 <tr><th style="width:22%">Archivo</th><th>Responsabilidad</th></tr>
 <tr><td><code>cerebro.py</code></td><td>Base de conocimiento local: cada <code>conocimiento/NN-*.md</code> es un pilar con temas (<code>id:</code> y <code>resumen:</code> bajo cada título). Índice, lectura por referencia (sin tildes ni mayúsculas, con sugerencias si no existe) y búsqueda BM25. Recarga sola si cambia un archivo. Solo biblioteca estándar: JARVIS lo importa sin el SDK <code>mcp</code> (por eso <code>__init__.py</code> importa el servidor de forma perezosa)</td></tr>
 <tr><td><code>server.py</code></td><td>Define las 12 herramientas MCP y sus descripciones (para qué sirve, cuándo NO usarla, qué devuelve). Valida la configuración al arrancar y <code>_safe()</code> convierte cualquier excepción en texto sin traza</td></tr>
-<tr><td><code>settings.py</code></td><td>Claves de <code>.env</code> (pydantic-settings) y esquema pydantic del yaml: <code>https</code> obligatorio, límites positivos y <code>allowed_dirs</code> resueltas. Un yaml inválido da <code>ConfigError</code> y no tumba el proceso</td></tr>
-<tr><td><code>providers.py</code></td><td><code>LLMRouter</code>: un <code>AsyncOpenAI</code> por proveedor con timeout y <code>max_tokens</code> propios (<code>max_completion_tokens</code> en OpenAI). <code>AskResult</code> guarda texto, modelo, tokens, latencia y coste</td></tr>
+<tr><td><code>settings.py</code></td><td>Claves desde el <code>.env</code> del directorio de trabajo; configuración fuente o wheel empaquetada. Rutas relativas de documentos se resuelven desde la raíz del proyecto/configuración y se validan; yaml inválido da <code>ConfigError</code> sin tumbar el proceso</td></tr>
+<tr><td><code>providers.py</code></td><td><code>LLMRouter</code>: un <code>AsyncOpenAI</code> por proveedor con timeout y parámetro de tokens propio. Conserva modelo solicitado y devuelto; si difieren, calcula con la tarifa solicitada y deja aviso en respuesta y gasto</td></tr>
 <tr><td><code>documents.py</code></td><td><code>check_path()</code>: solo rutas absolutas, resueltas con <code>Path.resolve()</code>, dentro de <code>allowed_dirs</code>, existentes y de 50 MB como máximo. Usa la Files API para PDF y archivos de más de 15 MB</td></tr>
-<tr><td><code>images.py</code></td><td><code>FalClient</code>: submit, status, result y descarga a <code>outputs/images/AAAAMMDD-HHMMSS_slug.png</code>. Tope de imágenes por sesión. El cliente httpx se crea al usarlo por primera vez</td></tr>
+<tr><td><code>images.py</code></td><td><code>FalClient</code>: el POST de submit es de un intento para evitar duplicados; timeout/red/5xx ambiguo se registra y se avisa. GET de status/resultado/descarga conserva reintentos</td></tr>
 <tr><td><code>jobs.py</code></td><td><code>JobStore</code> con <code>JobRecord</code> (pydantic). Persiste en <code>outputs/jobs.json</code> con escritura atómica (temporal + <code>os.replace</code>) y guarda los 200 últimos. Un trabajo de texto en curso al reiniciar pasa a FALLIDO</td></tr>
-<tr><td><code>gasto.py</code></td><td><code>Gasto</code>: una línea por llamada de pago (<code>ask_model</code>, <code>analyze_documents</code>) en <code>outputs/gasto.jsonl</code> con tokens y coste estimado con <code>pricing</code>; resumen por proveedor/modelo (herramienta <code>consumo</code>) y tope <code>defaults.presupuesto_diario_usd</code> que corta antes de llamar al proveedor. Idea de ECC (<code>cost-tracking</code>)</td></tr>
+<tr><td><code>gasto.py</code></td><td><code>outputs/gasto.jsonl</code> registra modelos, documentos e imágenes, tarifa usada y envíos ambiguos. El tope estima y reserva el coste de imagen; si hay precios desconocidos, bloquea llamadas pagadas en vez de contar cero</td></tr>
 <tr><td><code>retry.py</code></td><td><code>with_retries</code>: hasta 3 reintentos, backoff de 0,5·2<sup>n</sup> s con jitter, solo ante 429, 5xx y errores de red o timeout. <code>explain()</code> genera mensajes del tipo «401 en deepseek: revisa DEEPSEEK_API_KEY»</td></tr>
 <tr><td><code>log.py</code></td><td>Logging a stderr (UTF-8) y a archivo rotatorio de 2 MB × 3. <code>MaskingFormatter</code> enmascara las claves conocidas y los patrones <code>sk-</code>, <code>AIza</code>, <code>Bearer</code> y <code>?key=</code></td></tr>
 </table>
@@ -206,19 +207,19 @@ fuentes; no son conectores ni automatizaciones del servidor.
 </div>
 <ul>
 <li><strong>Límites en el yaml</strong> (<code>defaults</code> y por proveedor): <code>max_tokens</code> 4096 · <code>timeout_s</code> 120 (documentos 180, fal 10) · <code>tool_deadline_s</code> 22 · <code>max_retries</code> 3 · <code>max_file_mb</code> 50 · <code>max_images_per_session</code> 20.</li>
-<li><strong>Reintentos</strong> solo ante 429, 5xx y errores de red o timeout. 400, 401, 403 y 404 fallan al momento con un mensaje que dice qué variable o qué parte del yaml revisar.</li>
+<li><strong>Reintentos</strong> para modelos/documentos y consultas GET: 429, 5xx y errores de red/timeout según la política del cliente. El POST de imagen nunca se reintenta automáticamente; un resultado ambiguo requiere comprobar la cola de fal.ai antes de un nuevo envío.</li>
 <li><strong>Persistencia</strong>: imágenes y trabajos en segundo plano viven en <code>outputs/jobs.json</code> (job_id, proveedor, modelo, prompt, estado, ruta, fechas). Las imágenes pendientes se siguen consultando tras un reinicio.</li>
 </ul>
 
 <h2>5. Proveedores, modelos y precios</h2>
-<p>Están en <code>config/providers.yaml</code> y se comprobaron en la documentación oficial el 30/10/2026. Los precios, en USD por millón de tokens de entrada/salida, solo los usa <code>smoke_test.py</code> para estimar el coste.</p>
+<p>Están en <code>config/providers.yaml</code>; fuentes oficiales revisadas el 16/12/2026. El gasto local registra estimaciones y puede diferir por caché, tier, contexto o resolución; no es un límite de facturación del proveedor.</p>
 <table>
 <tr><th>Proveedor</th><th>base_url</th><th>Por defecto</th><th>Precio por defecto</th><th>Otros</th></tr>
 <tr><td>deepseek</td><td><code>api.deepseek.com</code></td><td><code>deepseek-v4-pro</code></td><td>1,32 / 3,96 (punta)</td><td><code>deepseek-flash</code></td></tr>
-<tr><td>openai</td><td><code>api.openai.com/v1</code></td><td><code>gpt-6.1-sol</code></td><td>2 / 10</td><td><code>gpt-6-astra</code>, <code>gpt-6.1-terra</code>, <code>gpt-6-luna</code></td></tr>
-<tr><td>xai</td><td><code>api.x.ai/v1</code></td><td><code>grok-4.7</code></td><td>2 / 6</td><td><code>grok-4.6</code>, <code>grok-4.20-0309-*</code></td></tr>
-<tr><td>gemini</td><td><code>generativelanguage…/v1beta/openai/</code></td><td><code>gemini-3.8-flash</code></td><td>0,75 / 3,75</td><td><code>gemini-4-argon</code>, <code>gemini-3.5-flash-lite</code></td></tr>
-<tr><td>documentos</td><td>SDK google-genai</td><td><code>gemini-3.8-flash</code></td><td>0,75 / 3,75</td><td>Files API para PDF y archivos &gt;15 MB</td></tr>
+<tr><td>openai</td><td><code>api.openai.com/v1</code></td><td><code>gpt-6.1-sol</code></td><td>4 / 15 (contexto largo)</td><td><code>gpt-6-astra</code>, <code>gpt-6.1-terra</code>, <code>gpt-6-luna</code></td></tr>
+<tr><td>xai</td><td><code>api.x.ai/v1</code></td><td><code>grok-4.7</code></td><td>4 / 12 (≥200k tokens)</td><td><code>grok-4.6</code>, <code>grok-4.20-0309-*</code></td></tr>
+<tr><td>gemini</td><td><code>generativelanguage…/v1beta/openai/</code></td><td><code>gemini-3.8-flash</code></td><td>1,50 / 7,50 (conservador desde 2027-01-01)</td><td><code>gemini-4-argon</code>: 4 / 20 desde 1/12/2026; <code>gemini-3.5-flash-lite</code></td></tr>
+<tr><td>documentos</td><td>SDK google-genai</td><td><code>gemini-3.8-flash</code></td><td>misma tarifa estimada que Gemini</td><td>Files API para PDF y archivos &gt;15 MB</td></tr>
 <tr><td>imágenes</td><td><code>queue.fal.run</code></td><td><code>fal-ai/flux/schnell</code></td><td>0,003 $/MP</td><td><code>fal-ai/flux/dev</code>, <code>fal-ai/flux-2-pro</code></td></tr>
 </table>
 
@@ -255,7 +256,7 @@ fuentes; no son conectores ni automatizaciones del servidor.
 <h2>9. Siguientes pasos</h2>
 <table>
 <tr><th style="width:6%">#</th><th>Tarea</th><th style="width:14%">Prioridad</th></tr>
-<tr><td>1</td><td>Rellenar <code>.env</code>, ejecutar <code>scripts/smoke_test.py</code> y confirmar IDs y precios contra las APIs reales</td><td>alta</td></tr>
+<tr><td>1</td><td>Seguir revisando IDs y precios en documentación oficial; las llamadas reales y <code>smoke_test.py</code> requieren autorización y presupuesto explícitos</td><td>alta</td></tr>
 <tr><td>2</td><td>Registrar el servidor con <code>claude mcp add</code> y comprobarlo con <code>/mcp</code> en una sesión real</td><td>alta</td></tr>
 <tr><td>3</td><td>Búsqueda en X con la Responses API de xAI (<code>x_search</code>) como herramienta aparte</td><td>media</td></tr>
 <tr><td>4</td><td><code>ask_many(providers, prompt)</code>: consulta en paralelo (la decisión sigue siendo de Claude)</td><td>media</td></tr>
@@ -266,6 +267,7 @@ fuentes; no son conectores ni automatizaciones del servidor.
 <h2>10. Historial</h2>
 <table>
 <tr><th style="width:13%">Fecha</th><th style="width:9%">Versión</th><th>Cambio</th></tr>
+<tr><td>16/12/2026</td><td>unreleased</td><td>Fallback de costes a modelo solicitado con discrepancia registrada; presupuesto fail-closed ante precios desconocidos e incluye reservas estimadas de imágenes. Submit fal sin reintentos y timeout ambiguo registrado. Wheel incluye <code>providers.yaml</code>; rutas relativas y directorios de ejecución resueltos fuera del checkout. Tarifas oficiales revisadas.</td></tr>
 <tr><td>16/12/2026</td><td>unreleased</td><td>Dashboard visual de stdio/jobs/mocks; proveedores compatibles configurables con claves dinámicas; guía de integración como servidor MCP de proyecto. Incluye quickstart y demos con costes explícitos, recetas manuales de investigación, licencia MIT y borrador v0.1.0, más el ciclo acotado de automejora.</td></tr>
 <tr><td>15/11/2026</td><td>0.5.0</td><td>Registro de skills (fase 5 de JARVIS): <code>skills/&lt;id&gt;/SKILL.md</code> + <code>skill.json</code> con contrato, estado y versión; <code>skills.py</code> (biblioteca estándar) con búsqueda BM25 filtrada por repo, lenguaje, tipo de tarea, riesgo y binarios del equipo; herramientas <code>skills_buscar</code> y <code>skills_leer</code>. Las 3 guías de rol pasan a skills promoted; 3 skills nuevas en draft. Tests: de 63 a 80.</td></tr>
 <tr><td>15/11/2026</td><td>0.4.0</td><td>Ideas de ECC (affaan-m/ECC, MIT): <code>gasto.py</code> registra cada llamada de pago con tokens y coste estimado; herramienta <code>consumo</code> (sin coste) y tope diario opcional <code>defaults.presupuesto_diario_usd</code>; <code>list_providers</code> muestra lo gastado hoy; <code>ask_model</code> añade el coste a sus metadatos. Pilar nuevo <code>conocimiento/08-ecc.md</code> (tokens, modelo por tarea, memoria, aprendizaje continuo, verificación, subagentes, search-first) y guías de JARVIS con revisión del diff, errores silenciosos y campo <code>leccion</code>. Tests: de 58 a 63. PDF sin regenerar (el script es de Windows).</td></tr>

@@ -7,7 +7,8 @@ Idea tomada de ECC (github.com/affaan-m/ECC, MIT): `cost-tracking` y `cost-aware
 * ``defaults.presupuesto_diario_usd`` en providers.yaml: si lo gastado hoy llega al tope, las
   herramientas de pago devuelven ERROR antes de llamar al proveedor. Sin tope por defecto.
 * El coste se calcula con la tabla ``pricing`` de providers.yaml: es una estimación (los precios
-  cambian); si un modelo no tiene precio se registra sin coste y se dice.
+  cambian); si un modelo no tiene precio se registra sin coste y se dice. Un registro sin coste
+  bloquea nuevas llamadas cuando se activa el tope, porque el total diario ya no es verificable.
 """
 
 from __future__ import annotations
@@ -28,11 +29,20 @@ class Gasto:
     ruta: Path
 
     def anotar(self, herramienta: str, proveedor: str, modelo: str, entrada: int | None, salida: int | None,
-               coste_usd: float | None, latencia_s: float | None = None) -> None:
+               coste_usd: float | None, latencia_s: float | None = None, *, modelo_solicitado: str | None = None,
+               modelo_tarifa: str | None = None, imagenes: int | None = None, estado: str | None = None) -> None:
         fila = {"fecha": datetime.now().isoformat(timespec="seconds"), "herramienta": herramienta,
                 "proveedor": proveedor, "modelo": modelo, "entrada": entrada, "salida": salida,
                 "coste_usd": None if coste_usd is None else round(coste_usd, 9),
                 "latencia_s": None if latencia_s is None else round(latencia_s, 2)}
+        if modelo_solicitado and modelo_solicitado != modelo:
+            fila["modelo_solicitado"] = modelo_solicitado
+        if modelo_tarifa:
+            fila["modelo_tarifa"] = modelo_tarifa
+        if imagenes is not None:
+            fila["imagenes"] = imagenes
+        if estado:
+            fila["estado"] = estado
         try:
             self.ruta.parent.mkdir(parents=True, exist_ok=True)
             with self.ruta.open("a", encoding="utf-8") as f:
@@ -57,13 +67,22 @@ class Gasto:
     def hoy_usd(self, hoy: date | None = None) -> float:
         return sum(f.get("coste_usd") or 0 for f in self.filas(1, hoy))
 
-    def comprobar(self, tope_usd: float | None, hoy: date | None = None) -> None:
-        """Lanza ToolError si el gasto de hoy ya llegó al tope (None = sin tope)."""
+    def comprobar(self, tope_usd: float | None, hoy: date | None = None, reserva_usd: float = 0.0) -> None:
+        """Lanza ToolError si el gasto y la reserva de hoy llegan al tope (None = sin tope)."""
         if tope_usd is None:
             return
-        gastado = self.hoy_usd(hoy)
-        if gastado >= tope_usd:
-            raise ToolError(f"Presupuesto diario agotado: {gastado:.4f} de {tope_usd:.2f} USD hoy. Resuélvelo "
+        filas = self.filas(1, hoy)
+        desconocidos = sum(f.get("coste_usd") is None for f in filas)
+        if desconocidos:
+            raise ToolError(f"Hay {desconocidos} llamada(s) de hoy sin coste estimado; no se puede aplicar "
+                            f"el tope de {tope_usd:.2f} USD con seguridad. Revisa pricing y consumo antes "
+                            "de habilitar más llamadas.")
+        gastado = sum(f["coste_usd"] for f in filas)
+        proyectado = gastado + reserva_usd
+        if proyectado >= tope_usd:
+            reserva = f" más reserva estimada {reserva_usd:.4f}" if reserva_usd else ""
+            raise ToolError(f"Presupuesto diario agotado: {gastado:.4f}{reserva} = {proyectado:.4f} de "
+                            f"{tope_usd:.2f} USD hoy. Resuélvelo "
                             "sin otro modelo, espera a mañana o sube defaults.presupuesto_diario_usd en "
                             "config/providers.yaml.")
 
@@ -77,17 +96,27 @@ class Gasto:
         grupos: dict[str, dict] = {}
         for f in filas:
             g = grupos.setdefault(f"{f.get('proveedor')}/{f.get('modelo')}",
-                                  {"llamadas": 0, "entrada": 0, "salida": 0, "coste": 0.0, "sin_precio": 0})
+                                  {"llamadas": 0, "entrada": 0, "salida": 0, "coste": 0.0,
+                                   "sin_precio": 0, "imagenes": 0, "ambiguas": 0, "discrepancias": 0})
             g["llamadas"] += 1
             g["entrada"] += f.get("entrada") or 0
             g["salida"] += f.get("salida") or 0
             g["coste"] += f.get("coste_usd") or 0
             g["sin_precio"] += f.get("coste_usd") is None
+            g["imagenes"] += f.get("imagenes") or 0
+            g["ambiguas"] += f.get("estado") == "indeterminado"
+            g["discrepancias"] += bool(f.get("modelo_solicitado"))
         total = sum(g["coste"] for g in grupos.values())
         lineas = [f"Gasto en otros modelos, últimos {dias} días: {total:.4f} USD en {len(filas)} llamadas · "
                   f"hoy {de_hoy:.4f} USD ({tope}). Coste estimado con la tabla pricing de providers.yaml."]
         for k, g in sorted(grupos.items(), key=lambda kv: -kv[1]["coste"]):
             aviso = f" · {g['sin_precio']} sin precio" if g["sin_precio"] else ""
+            if g["discrepancias"]:
+                aviso += f" · {g['discrepancias']} discrepancia(s) de modelo"
+            if g["imagenes"]:
+                aviso += f" · {g['imagenes']} imagen(es)"
+            if g["ambiguas"]:
+                aviso += f" · {g['ambiguas']} envío(s) ambiguo(s)"
             lineas.append(f"- {k}: {g['llamadas']} llamadas · {g['entrada']} entrada / {g['salida']} salida · "
                           f"{g['coste']:.4f} USD{aviso}")
         return "\n".join(lineas)

@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from megacerebro_mcp import server
+from megacerebro_mcp import settings as settings_module
 from megacerebro_mcp.log import MaskingFormatter, mask_secrets, register_secrets
 from megacerebro_mcp.settings import ROOT, ConfigError, Settings, load_providers
 
@@ -39,6 +40,37 @@ def test_invalid_config_is_reported_not_raised(tmp_path: Path, monkeypatch):
         assert out.startswith("ERROR: Configuración inválida")
     finally:
         server._build_app.cache_clear()
+
+
+def test_relative_document_directory_uses_config_project_root(tmp_path: Path):
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    source = (ROOT / "config" / "providers.yaml").read_text(encoding="utf-8")
+    config_file = config_dir / "providers.yaml"
+    config_file.write_text(source.replace("./documents", "./private-documents"), encoding="utf-8")
+
+    cfg = load_providers(config_file)
+
+    assert cfg.documents.allowed_dirs == [(tmp_path / "private-documents").resolve()]
+
+
+def test_installed_defaults_use_packaged_config_and_current_project(tmp_path: Path, monkeypatch):
+    package_root = tmp_path / "installed" / "site-packages"
+    package_config = tmp_path / "venv" / "providers.yaml"
+    project = tmp_path / "project"
+    package_config.parent.mkdir(parents=True)
+    package_config.write_text((ROOT / "config" / "providers.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    project.mkdir()
+    monkeypatch.setattr(settings_module, "SOURCE_CONFIG", package_root / "config" / "providers.yaml")
+    monkeypatch.setattr(settings_module.sysconfig, "get_path", lambda name: str(tmp_path / "venv"))
+    monkeypatch.chdir(project)
+
+    settings = Settings(_env_file=None)
+    cfg = load_providers(settings.providers_file)
+
+    assert settings.providers_file == package_config
+    assert settings.outputs_dir == project / "outputs"
+    assert cfg.documents.allowed_dirs == [(project / "documents").resolve()]
 
 
 def test_mask_secrets():

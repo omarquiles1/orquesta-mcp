@@ -203,7 +203,11 @@ uv run pytest -q
 
 In Claude Code, `list_providers` checks the local configuration without making a provider request.
 
-Review `config/providers.yaml` before connecting the server. In particular, `documents.allowed_dirs` defaults to `./documents` relative to the repository root; create that folder or set the list to directories you explicitly trust. Files outside those paths are rejected.
+Review `config/providers.yaml` before connecting the server. In a source checkout,
+`documents.allowed_dirs` defaults to `./documents` under the checkout root. In a wheel install it
+defaults under the launch directory; relative paths in a custom `config/providers.yaml` resolve
+from its project root. Absolute paths are allowed only when explicitly configured, and files outside
+the resolved allow-list are rejected.
 
 Register the server with Claude Code, replacing the placeholder with the absolute checkout path:
 
@@ -262,10 +266,19 @@ documented `stdio` command/argument configuration; schemas are not interchangeab
 An MCP stdio server runs locally with the host's privileges, so review the pinned source and do not
 put credentials in the shared `.mcp.json`.
 
-This repository is not currently tested as a normal `uv add` Python dependency: runtime defaults
-and `config/providers.yaml` are resolved relative to the source checkout. The supported pattern here
-is a sidecar server with its own `uv sync`; packaging the config as a relocatable distribution needs
-a separate build/install test.
+The wheel includes `config/providers.yaml` as distribution data. Install it into an existing uv
+project with a pinned Git revision:
+
+```sh
+uv add "megacerebro-mcp @ git+https://github.com/omarquiles1/orquesta-mcp.git@<commit>"
+```
+
+The installed `megacerebro-mcp` command reads `.env`, writes `outputs/` and `logs/`, and resolves
+the default `./documents` from its launch directory. A project can provide its own
+`config/providers.yaml` there, or set `MEGACEREBRO_PROVIDERS_FILE` to an explicit config path.
+Relative document paths in a custom config resolve from that config's project root. Keep provider
+keys in a local `.env` in the launch directory (add it to the host project's `.gitignore`), never
+in the YAML or shared MCP client config.
 
 ## Tools
 
@@ -377,10 +390,10 @@ Example workflow:
 | `documents.allowed_dirs` | The only directories `analyze_documents` may read; links resolving outside are rejected |
 | `defaults.tool_deadline_s` | Maximum time a tool waits before returning a job ID |
 | `defaults.max_retries` | Retry ceiling for transient failures; configured failures are returned as actionable errors |
-| `defaults.presupuesto_diario_usd` | Optional daily cap for `ask_model` and `analyze_documents`; unset means no cap |
+| `defaults.presupuesto_diario_usd` | Optional estimated daily cap for model, document, and image submissions; unset means no cap |
 | `outputs/jobs.json` | Persisted asynchronous job state |
 
-Keep secrets out of YAML and source control. Configure only model IDs and prices that have been checked against the providers' official documentation. Provider API usage is billed separately by each provider; configure a daily cap if you want the server to reject paid calls above a threshold. Image-generation limits are configured separately.
+Keep secrets out of YAML and source control. Configure only model IDs and prices that have been checked against the providers' official documentation. Provider API usage is billed separately by each provider; the daily cap uses local estimates, refuses calls with unknown prices, and rejects image submissions whose configured estimate would reach the cap. It is not a provider-side billing limit. Image submissions are logged when accepted; ambiguous timeouts are conservatively logged as potentially billable.
 
 ## Troubleshooting
 
@@ -389,7 +402,7 @@ Keep secrets out of YAML and source control. Configure only model IDs and prices
 | Claude Code cannot start the server | Confirm `uv` is installed and the `--directory` value points to this checkout; inspect `/mcp` and `logs/orquesta-mcp.log` |
 | A tool reports a missing API key | Add the named variable to `.env`, then restart the MCP server |
 | `PENDIENTE job_id=…` | The request is still running; call `job_status` with that ID |
-| `429` or a provider timeout | Check provider limits/status and the relevant timeout/retry settings; retry only if appropriate |
+| `429` or a provider timeout | Check provider limits/status and the relevant timeout/retry settings. An image-submit timeout is ambiguous: Orquesta does not retry the POST, so check the fal.ai queue before manually submitting again |
 | A document path is rejected | Add its trusted parent directory to `documents.allowed_dirs` and restart the server |
 | A model ID is rejected | Check `list_providers` and the provider's official model documentation, then update the YAML |
 | `xai` does not search X | Expected: X search is not implemented |
@@ -409,6 +422,7 @@ The test suite uses mocks and does not make network or provider API calls. Do no
 - Provider availability, model IDs, pricing, and limits can change; the YAML is the configuration source of truth.
 - The job store is a local JSON file, not a distributed queue.
 - Image generation depends on the configured fal.ai queue; document analysis depends on Gemini.
+- fal.ai image submissions are single-attempt to avoid duplicate jobs; an ambiguous timeout is recorded conservatively and requires checking the provider queue before retrying manually.
 - There is no automatic model selection, agent delegation, X search, or guaranteed completion time for provider-side jobs.
 - Open work: expand provider-independent job observability and improve portable client setup docs. Any skill-format integration remains conditional on verified client compatibility.
 

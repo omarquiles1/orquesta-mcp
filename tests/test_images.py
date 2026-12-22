@@ -41,8 +41,12 @@ async def test_submit_poll_download(app):
 
     out = await server.image_submit("Un gato naranja, estilo acuarela")
     assert out.startswith("job_id=img-")
+    assert "coste estimado ≈ 0.0030 USD" in out
     job_id = job_id_of(out)
     assert sub.calls.last.request.headers["authorization"] == "Key fal-test"
+    gasto = app.gasto.filas()[0]
+    assert gasto["herramienta"] == "image_submit" and gasto["imagenes"] == 1
+    assert gasto["estado"] == "encolada" and gasto["coste_usd"] == 0.003
 
     first = await server.job_status(job_id)
     assert first.startswith("EN_CURSO") and "posición en cola 3" in first
@@ -149,18 +153,60 @@ async def test_401_not_retried(app):
 
 
 @respx.mock
-async def test_429_retried_then_ok(app):
-    route = respx.post(SUBMIT).mock(side_effect=[httpx.Response(429, json={}), submit_ok()])
-    assert (await server.image_submit("x")).startswith("job_id=")
-    assert route.call_count == 2
+async def test_429_submit_not_retried(app):
+    route = respx.post(SUBMIT).mock(return_value=httpx.Response(429, json={}))
+    out = await server.image_submit("x")
+    assert out.startswith("ERROR: 429 en fal") and "No se reintentó automáticamente" in out
+    assert route.call_count == 1
 
 
 @respx.mock
 async def test_timeout(app):
     route = respx.post(SUBMIT).mock(side_effect=httpx.ReadTimeout("slow"))
     out = await server.image_submit("x")
-    assert out.startswith("ERROR: Timeout en fal (10 s) tras 3 reintentos")
-    assert route.call_count == 4
+    assert out.startswith("ERROR: Timeout en fal (10 s)")
+    assert "pudo aceptarse" in out and "no se reintentó" in out
+    assert route.call_count == 1 and app.fal.submitted == 1
+    gasto = app.gasto.filas()[0]
+    assert gasto["estado"] == "indeterminado" and gasto["imagenes"] == 1
+    assert gasto["coste_usd"] == 0.003
+    resumen = await server.consumo()
+    assert "1 imagen(es)" in resumen and "1 envío(s) ambiguo(s)" in resumen
+
+
+@respx.mock
+async def test_accepted_submit_with_invalid_tracking_data_is_ambiguous(app):
+    route = respx.post(SUBMIT).mock(return_value=httpx.Response(200, json={"request_id": "r1"}))
+
+    out = await server.image_submit("x")
+
+    assert out.startswith("ERROR: fal.ai aceptó el envío pero faltan")
+    assert "comprueba la cola" in out and route.call_count == 1
+    assert app.fal.submitted == 1
+    assert app.gasto.filas()[0]["estado"] == "indeterminado"
+
+
+@respx.mock
+async def test_image_submit_obeys_daily_spending_cap(app):
+    app.cfg.defaults.presupuesto_diario_usd = 0.002
+    route = respx.post(SUBMIT).mock(return_value=submit_ok())
+
+    out = await server.image_submit("x")
+
+    assert out.startswith("ERROR: Presupuesto diario agotado")
+    assert route.call_count == 0
+
+
+@respx.mock
+async def test_image_without_price_is_rejected_when_daily_cap_is_enabled(app):
+    app.cfg.defaults.presupuesto_diario_usd = 1.0
+    app.cfg.images.pricing.clear()
+    route = respx.post(SUBMIT).mock(return_value=submit_ok())
+
+    out = await server.image_submit("x")
+
+    assert out.startswith("ERROR: No hay precio estimado para fal/fal-ai/flux/schnell")
+    assert route.call_count == 0
 
 
 async def test_invalid_model(app):
