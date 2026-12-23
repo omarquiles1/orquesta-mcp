@@ -276,9 +276,14 @@ uv add "megacerebro-mcp @ git+https://github.com/omarquiles1/orquesta-mcp.git@<c
 The installed `megacerebro-mcp` command reads `.env`, writes `outputs/` and `logs/`, and resolves
 the default `./documents` from its launch directory. A project can provide its own
 `config/providers.yaml` there, or set `MEGACEREBRO_PROVIDERS_FILE` to an explicit config path.
-Relative document paths in a custom config resolve from that config's project root. Keep provider
+Relative document paths in a custom config resolve from that config's project root. Relative
+`allowed_dirs` are refused when that base would be the home directory or the filesystem root (on
+case-insensitive file systems `./documents` there would be the whole `Documents` folder): launch
+from a project directory, use absolute paths, or set `MEGACEREBRO_PROVIDERS_FILE`. Keep provider
 keys in a local `.env` in the launch directory (add it to the host project's `.gitignore`), never
-in the YAML or shared MCP client config.
+in the YAML or shared MCP client config. A source checkout always reads `.env` from the checkout
+root. The wheel does not bundle `conocimiento/` or `skills/`: in an installed copy the `cerebro_*`
+and `skills_*` tools only work if those folders exist in the launch directory or are configured.
 
 ## Tools
 
@@ -393,7 +398,7 @@ Example workflow:
 | `defaults.presupuesto_diario_usd` | Optional estimated daily cap for model, document, and image submissions; unset means no cap |
 | `outputs/jobs.json` | Persisted asynchronous job state |
 
-Keep secrets out of YAML and source control. Configure only model IDs and prices that have been checked against the providers' official documentation. Provider API usage is billed separately by each provider; the daily cap uses local estimates, refuses calls with unknown prices, and rejects image submissions whose configured estimate would reach the cap. It is not a provider-side billing limit. Image submissions are logged when accepted; ambiguous timeouts are conservatively logged as potentially billable.
+Keep secrets out of YAML and source control. Configure only model IDs and prices that have been checked against the providers' official documentation. Provider API usage is billed separately by each provider; the daily cap uses local estimates, refuses calls with unknown prices, and rejects image submissions whose configured estimate would reach the cap. It is not a provider-side billing limit. Image submissions are logged when accepted; ambiguous timeouts are conservatively logged as potentially billable. When a provider reports a different model ID, the requested model's price is used and the discrepancy is logged; Gemini thinking tokens are counted as output.
 
 ## Troubleshooting
 

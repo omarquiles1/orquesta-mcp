@@ -174,15 +174,16 @@ async def analyze_documents(paths: list[str], question: str) -> str:
             uso = getattr(app.docs, "ultimo_uso", None)
             if uso:
                 modelo, tin, tout, lat = uso
+                solicitado = app.cfg.documents.model
                 g = app.cfg.providers.get("gemini")
-                modelo_tarifa = modelo if g and modelo in g.pricing else app.cfg.documents.model
-                precio = g.pricing.get(modelo_tarifa) if g and modelo_tarifa else None
+                # Misma política que ask_model: la tarifa es la del modelo solicitado; si el proveedor
+                # informa otro ID solo se usa la suya cuando coincide con el solicitado.
+                precio = g.pricing.get(solicitado) if g else None
                 coste = (None if precio is None or tin is None or tout is None
                          else (tin * precio.input + tout * precio.output) / 1_000_000)
                 app.gasto.anotar(
                     "analyze_documents", "gemini", modelo, tin, tout, coste, lat,
-                    modelo_solicitado=app.cfg.documents.model if modelo != app.cfg.documents.model else None,
-                    modelo_tarifa=modelo_tarifa if precio else None,
+                    modelo_solicitado=solicitado, modelo_tarifa=solicitado if precio else None,
                 )
             return texto
         return await app.jobs.run_with_deadline(

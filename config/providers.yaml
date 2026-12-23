@@ -1,11 +1,12 @@
 # Configuración de orquesta-mcp. Aquí NUNCA van claves: solo el nombre de la variable de
 # entorno (api_key_env) que las contiene en .env.
 #
-# Fuentes comprobadas el 2026-12-16:
+# Fuentes comprobadas el 2026-12-16 (Gemini revisado el 2026-12-23):
 #   DeepSeek: https://api-docs.deepseek.com/quick_start/pricing/
 #   OpenAI:   https://developers.openai.com/api/docs/pricing (tarifas estándar conservadoras)
 #   xAI:      https://docs.x.ai/developers/models (tarifas largas, >=200k tokens)
-#   Gemini:   https://ai.google.dev/gemini-api/docs/models y /docs/pricing
+#   Gemini:   https://ai.google.dev/gemini-api/docs/models y /docs/pricing (gemini-4-argon está obsoleto:
+#             desde el 2026-12-15 sus peticiones van a gemini-4-carbon, que lo sustituye aquí)
 #   fal:      https://fal.ai/models/fal-ai/flux/schnell
 # Precios estimados en USD por millón de tokens o por imagen; pueden variar por caché, tier y resolución.
 
@@ -51,9 +52,9 @@ providers:
     base_url: https://generativelanguage.googleapis.com/v1beta/openai/
     api_key_env: GEMINI_API_KEY
     default_model: gemini-3.8-flash
-    models: [gemini-4-argon, gemini-3.8-flash, gemini-3.5-flash-lite]
+    models: [gemini-4-carbon, gemini-3.8-flash, gemini-3.5-flash-lite]
     pricing:                # 3.8-flash usa tarifa futura conservadora: hasta 2026-12-31 es 0.75/3.75
-      gemini-4-argon: {input: 4.00, output: 20.00}
+      gemini-4-carbon: {input: 4.00, output: 20.00}
       gemini-3.8-flash: {input: 1.50, output: 7.50}
       gemini-3.5-flash-lite: {input: 0.30, output: 2.50}
 

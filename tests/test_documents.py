@@ -101,3 +101,44 @@ async def test_missing_key(app, fake, allowed_dir: Path):
     out = await server.analyze_documents([str(f)], "x")
     assert out == "ERROR: Falta GEMINI_API_KEY en .env (analyze_documents). Añádela y reinicia (/mcp)."
     assert fake.uploads == [] and fake.contents is None
+
+
+class ReportingGenai(FakeGenai):
+    """Gemini informa otro ID de modelo y tokens de razonamiento aparte."""
+
+    def __init__(self, usage: SimpleNamespace, model_version: str | None) -> None:
+        super().__init__()
+        self.usage, self.model_version = usage, model_version
+
+    async def generate(self, model, contents):
+        return SimpleNamespace(text="ok", usage_metadata=self.usage, model_version=self.model_version)
+
+
+async def test_reported_model_and_thinking_tokens_use_requested_price(app, monkeypatch, allowed_dir: Path):
+    usage = SimpleNamespace(prompt_token_count=100, candidates_token_count=20, thoughts_token_count=30)
+    monkeypatch.setattr(app.docs, "_factory", lambda key: ReportingGenai(usage, "gemini-3.8-flash-001"))
+    doc = allowed_dir / "n.txt"
+    doc.write_text("hola", encoding="utf-8")
+
+    out = await server.analyze_documents([str(doc)], "?")
+
+    requested = app.cfg.documents.model
+    precio = app.cfg.providers["gemini"].pricing[requested]
+    fila = app.gasto.filas()[0]
+    assert "proveedor informó 'gemini-3.8-flash-001'" in out and "50 salida" in out
+    assert fila["modelo"] == "gemini-3.8-flash-001" and fila["modelo_solicitado"] == requested
+    assert fila["modelo_tarifa"] == requested and fila["salida"] == 50
+    assert fila["coste_usd"] == round((100 * precio.input + 50 * precio.output) / 1_000_000, 9)
+
+
+async def test_zero_output_tokens_are_counted_not_unknown(app, monkeypatch, allowed_dir: Path):
+    usage = SimpleNamespace(prompt_token_count=10, candidates_token_count=0)
+    monkeypatch.setattr(app.docs, "_factory", lambda key: ReportingGenai(usage, None))
+    doc = allowed_dir / "z.txt"
+    doc.write_text("hola", encoding="utf-8")
+
+    out = await server.analyze_documents([str(doc)], "?")
+
+    fila = app.gasto.filas()[0]
+    assert "AVISO" not in out and "0 salida" in out
+    assert fila["salida"] == 0 and fila["coste_usd"] is not None and "modelo_solicitado" not in fila

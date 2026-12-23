@@ -42,7 +42,7 @@ blockquote{margin:8px 0; padding:8px 12px; background:#F2EEE2; border-left:3px s
 <code>cerebro_leer</code> y <code>cerebro_buscar</code>, sin red ni coste. JARVIS carga
 <code>cerebro.py</code> como archivo y mete en el prompt de cada agente su guía
 (<code>guias/investigar|implementar|revisar</code>). <code>ask_model</code> admite endpoints adicionales
-compatibles con OpenAI Chat Completions usando claves dinámicas en el entorno. Pasan los 90 tests
+compatibles con OpenAI Chat Completions usando claves dinámicas en el entorno. Pasan los 97 tests
 offline y ruff no da avisos. El wheel incluye su configuración por defecto y el gasto local registra
 imágenes y discrepancias de modelo; submit no reintenta peticiones ambiguas.
 Se añaden guías manuales para investigación, selección de harnesses y recetas con trazabilidad de
@@ -54,7 +54,7 @@ fuentes; no son conectores ni automatizaciones del servidor.
 <tr><td>Código</td><td>Checkout local (la ruta depende de cada instalación) · Python, tests y <code>conocimiento/</code></td></tr>
 <tr><td>Repositorio</td><td><code>orquesta-mcp</code> (antes <code>megacerebro-mcp</code>), rama <code>main</code></td></tr>
 <tr><td>Stack</td><td>Python 3.12 · uv (<code>pyproject.toml</code> + <code>uv.lock</code>) · <code>mcp</code> 2.3 (<code>MCPServer</code>) · openai 3.41 · google-genai 2.34 · httpx · pydantic-settings · ruff</td></tr>
-<tr><td>Tests</td><td><span class="ok">90/90</span> y <code>ruff check</code> limpio. Sin llamadas a proveedores; incluye mocks de costes, timeouts e instalación</td></tr>
+<tr><td>Tests</td><td><span class="ok">97/97</span> y <code>ruff check</code> limpio. Sin llamadas a proveedores; incluye mocks de costes, timeouts e instalación</td></tr>
 <tr><td>Prueba con claves reales</td><td><span class="pend">Pendiente</span>: hay que rellenar <code>.env</code> y ejecutar <code>scripts/smoke_test.py</code> (tabla OK/FALLO, latencia y coste)</td></tr>
 <tr><td>Registro en Claude Code</td><td><span class="pend">Pendiente</span> (comando <code>claude mcp add</code> en el README)</td></tr>
 <tr><td>Madurez</td><td>v0.2 robusta, sin uso real todavía</td></tr>
@@ -218,7 +218,7 @@ fuentes; no son conectores ni automatizaciones del servidor.
 <tr><td>deepseek</td><td><code>api.deepseek.com</code></td><td><code>deepseek-v4-pro</code></td><td>1,32 / 3,96 (punta)</td><td><code>deepseek-flash</code></td></tr>
 <tr><td>openai</td><td><code>api.openai.com/v1</code></td><td><code>gpt-6.1-sol</code></td><td>4 / 15 (contexto largo)</td><td><code>gpt-6-astra</code>, <code>gpt-6.1-terra</code>, <code>gpt-6-luna</code></td></tr>
 <tr><td>xai</td><td><code>api.x.ai/v1</code></td><td><code>grok-4.7</code></td><td>4 / 12 (≥200k tokens)</td><td><code>grok-4.6</code>, <code>grok-4.20-0309-*</code></td></tr>
-<tr><td>gemini</td><td><code>generativelanguage…/v1beta/openai/</code></td><td><code>gemini-3.8-flash</code></td><td>1,50 / 7,50 (conservador desde 2027-01-01)</td><td><code>gemini-4-argon</code>: 4 / 20 desde 1/12/2026; <code>gemini-3.5-flash-lite</code></td></tr>
+<tr><td>gemini</td><td><code>generativelanguage…/v1beta/openai/</code></td><td><code>gemini-3.8-flash</code></td><td>1,50 / 7,50 (conservador desde 2027-01-01)</td><td><code>gemini-4-carbon</code>: 4 / 20 (sustituye a <code>gemini-4-argon</code>, obsoleto desde 15/12/2026); <code>gemini-3.5-flash-lite</code></td></tr>
 <tr><td>documentos</td><td>SDK google-genai</td><td><code>gemini-3.8-flash</code></td><td>misma tarifa estimada que Gemini</td><td>Files API para PDF y archivos &gt;15 MB</td></tr>
 <tr><td>imágenes</td><td><code>queue.fal.run</code></td><td><code>fal-ai/flux/schnell</code></td><td>0,003 $/MP</td><td><code>fal-ai/flux/dev</code>, <code>fal-ai/flux-2-pro</code></td></tr>
 </table>
@@ -267,6 +267,7 @@ fuentes; no son conectores ni automatizaciones del servidor.
 <h2>10. Historial</h2>
 <table>
 <tr><th style="width:13%">Fecha</th><th style="width:9%">Versión</th><th>Cambio</th></tr>
+<tr><td>23/12/2026</td><td>unreleased</td><td>Revisión del cambio de gasto: <code>analyze_documents</code> registra el modelo informado por Gemini, cobra con la tarifa solicitada, suma los tokens de razonamiento como salida y no confunde 0 tokens con desconocido. <code>allowed_dirs</code> relativas se rechazan si la base es la carpeta personal o la raíz. El checkout vuelve a leer su propio <code>.env</code>. <code>gemini-4-argon</code> (obsoleto) pasa a <code>gemini-4-carbon</code>.</td></tr>
 <tr><td>16/12/2026</td><td>unreleased</td><td>Fallback de costes a modelo solicitado con discrepancia registrada; presupuesto fail-closed ante precios desconocidos e incluye reservas estimadas de imágenes. Submit fal sin reintentos y timeout ambiguo registrado. Wheel incluye <code>providers.yaml</code>; rutas relativas y directorios de ejecución resueltos fuera del checkout. Tarifas oficiales revisadas.</td></tr>
 <tr><td>16/12/2026</td><td>unreleased</td><td>Dashboard visual de stdio/jobs/mocks; proveedores compatibles configurables con claves dinámicas; guía de integración como servidor MCP de proyecto. Incluye quickstart y demos con costes explícitos, recetas manuales de investigación, licencia MIT y borrador v0.1.0, más el ciclo acotado de automejora.</td></tr>
 <tr><td>15/11/2026</td><td>0.5.0</td><td>Registro de skills (fase 5 de JARVIS): <code>skills/&lt;id&gt;/SKILL.md</code> + <code>skill.json</code> con contrato, estado y versión; <code>skills.py</code> (biblioteca estándar) con búsqueda BM25 filtrada por repo, lenguaje, tipo de tarea, riesgo y binarios del equipo; herramientas <code>skills_buscar</code> y <code>skills_leer</code>. Las 3 guías de rol pasan a skills promoted; 3 skills nuevas en draft. Tests: de 63 a 80.</td></tr>

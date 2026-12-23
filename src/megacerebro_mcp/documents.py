@@ -119,11 +119,28 @@ class DocumentAnalyzer:
             raise ToolError("Gemini devolvió una respuesta vacía (posible bloqueo de seguridad). "
                             "Reformula la pregunta.")
         usage = getattr(resp, "usage_metadata", None)
-        tin = getattr(usage, "prompt_token_count", None) or "?"
-        tout = getattr(usage, "candidates_token_count", None) or "?"
+        tin = _count(getattr(usage, "prompt_token_count", None))
+        candidates = _count(getattr(usage, "candidates_token_count", None))
+        thoughts = _count(getattr(usage, "thoughts_token_count", None))
+        # Gemini factura los tokens de razonamiento como salida (pricing: «including thinking tokens»).
+        tout = None if candidates is None else candidates + (thoughts or 0)
+        reported = getattr(resp, "model_version", None)
+        reported = reported.strip() if isinstance(reported, str) and reported.strip() else self.cfg.model
         latency = time.perf_counter() - start
-        # Para el registro de gasto (server.analyze_documents): (modelo, entrada, salida, latencia).
-        self.ultimo_uso = (self.cfg.model, tin if isinstance(tin, int) else None,
-                           tout if isinstance(tout, int) else None, latency)
-        return (f"{text}\n\n---\nmodelo: {self.cfg.model} (gemini) · archivos: {len(files)} · "
-                f"tokens: {tin} entrada / {tout} salida · latencia: {latency:.1f} s")
+        # Para el registro de gasto (server.analyze_documents): (modelo informado, entrada, salida, latencia).
+        self.ultimo_uso = (reported, tin, tout, latency)
+        warn = ""
+        if reported != self.cfg.model:
+            log.warning("gemini informó modelo %s para solicitud %s; el coste se estima con la tarifa solicitada",
+                        reported, self.cfg.model)
+            warn = (f"\n[AVISO: se solicitó '{self.cfg.model}' pero el proveedor informó '{reported}'; "
+                    "revisa consumo para ver la tarifa usada.]")
+        tin_s = "?" if tin is None else tin
+        tout_s = "?" if tout is None else tout
+        return (f"{text}{warn}\n\n---\nmodelo: {reported} (gemini) · archivos: {len(files)} · "
+                f"tokens: {tin_s} entrada / {tout_s} salida · latencia: {latency:.1f} s")
+
+
+def _count(value: Any) -> int | None:
+    """Recuento de tokens válido (0 incluido) o None si falta."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None

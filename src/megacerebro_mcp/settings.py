@@ -36,6 +36,11 @@ def default_providers_file() -> Path:
     return Path(sysconfig.get_path("data")) / "providers.yaml"
 
 
+def _broad_base(path: Path) -> bool:
+    """True para la carpeta personal o la raíz del sistema: no valen como base de rutas relativas."""
+    return path == path.parent or path == Path.home().resolve()
+
+
 def _config_base_dir(path: Path) -> Path:
     resolved = path.expanduser().resolve()
     packaged_config = Path(sysconfig.get_path("data")) / "providers.yaml"
@@ -54,7 +59,8 @@ class Settings(BaseSettings):
     """Secretos y rutas. Los límites viven en config/providers.yaml."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        # Misma raíz que outputs/ y logs/: el checkout en desarrollo; el directorio de arranque instalado.
+        env_file=runtime_root() / ".env",
         env_file_encoding="utf-8",
         env_prefix="MEGACEREBRO_",
         env_nested_delimiter="__",
@@ -142,7 +148,15 @@ class DocumentsConfig(BaseModel):
     @classmethod
     def _resolve(cls, v: list[Path], info: ValidationInfo) -> list[Path]:
         paths = [Path(p).expanduser() for p in v]
-        base_dir = Path((info.context or {}).get("base_dir", runtime_root()))
+        base_dir = Path((info.context or {}).get("base_dir", runtime_root())).resolve()
+        if any(not p.is_absolute() for p in paths) and _broad_base(base_dir):
+            # Con sistemas de archivos que no distinguen mayúsculas, ./documents desde $HOME sería la
+            # carpeta Documents entera: se exige arrancar desde un proyecto o usar rutas absolutas.
+            raise ValueError(
+                f"allowed_dirs relativas se resolverían desde {base_dir} (carpeta personal o raíz del "
+                "sistema). Arranca el servidor desde la carpeta de un proyecto, usa rutas absolutas o "
+                "define MEGACEREBRO_PROVIDERS_FILE con tu propia configuración."
+            )
         return [p.resolve() if p.is_absolute() else (base_dir / p).resolve() for p in paths]
 
 

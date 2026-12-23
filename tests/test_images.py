@@ -216,3 +216,18 @@ async def test_invalid_model(app):
 def test_slugify():
     assert slugify("¡Árbol en la niebla! 4K") == "arbol-en-la-niebla-4k"
     assert slugify("???") == "imagen"
+
+
+@respx.mock
+async def test_status_get_still_retried_after_single_attempt_submit(app):
+    sub = respx.post(SUBMIT).mock(return_value=submit_ok())
+    polls = respx.get(STATUS).mock(side_effect=[
+        httpx.Response(503, json={}),
+        httpx.Response(200, json={"status": "IN_PROGRESS"}),
+    ])
+
+    job_id = job_id_of(await server.image_submit("x"))
+    out = await server.job_status(job_id)
+
+    assert sub.call_count == 1
+    assert out.startswith("EN_CURSO") and polls.call_count == 2

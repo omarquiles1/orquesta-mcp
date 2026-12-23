@@ -103,3 +103,31 @@ def test_log_formatter_masks():
 def test_no_print_in_src():
     offenders = [p for p in (ROOT / "src").rglob("*.py") if "print(" in p.read_text(encoding="utf-8")]
     assert offenders == []
+
+
+@pytest.mark.parametrize("broad", ["home", "root"])
+def test_relative_allowed_dirs_refuse_home_or_root_base(tmp_path: Path, monkeypatch, broad: str):
+    home = tmp_path / "home"
+    (home / "Documents").mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    base = home if broad == "home" else Path(tmp_path.anchor)
+
+    with pytest.raises(ConfigError, match="carpeta personal o raíz"):
+        load_providers(ROOT / "config" / "providers.yaml", base_dir=base)
+
+
+def test_absolute_allowed_dirs_still_allowed_from_home(tmp_path: Path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    config_file = tmp_path / "providers.yaml"
+    source = (ROOT / "config" / "providers.yaml").read_text(encoding="utf-8")
+    config_file.write_text(source.replace("./documents", str(tmp_path / "docs")), encoding="utf-8")
+
+    cfg = load_providers(config_file, base_dir=home)
+
+    assert cfg.documents.allowed_dirs == [(tmp_path / "docs").resolve()]
+
+
+def test_checkout_reads_env_from_checkout_root_regardless_of_cwd():
+    assert Settings.model_config["env_file"] == ROOT / ".env"

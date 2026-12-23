@@ -43,10 +43,10 @@ async def test_openai_uses_max_completion_tokens(app, llm):
 
 
 async def test_gemini_base_url_and_explicit_model(app, llm):
-    llm.responses = [(200, completion("ok", model="gemini-4-argon"))]
-    out = await server.ask_model("gemini", "x", model="gemini-4-argon")
+    llm.responses = [(200, completion("ok", model="gemini-4-carbon"))]
+    out = await server.ask_model("gemini", "x", model="gemini-4-carbon")
     assert str(llm.requests[-1].url) == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-    assert "gemini-4-argon (gemini)" in out
+    assert "gemini-4-carbon (gemini)" in out
 
 
 async def test_custom_openai_compatible_provider(app, llm):
