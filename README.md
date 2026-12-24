@@ -6,6 +6,10 @@ Provider access, document permissions, and optional daily spending limits are co
 
 **¿Hablas español y no eres técnico?** Empieza por la [guía rápida](docs/GUIA-RAPIDA.md).
 
+**Not only for AI developers.** Orquesta ships ready-made *everyday recipes* (review a contract, compare
+quotes, get a cross-checked second opinion, summarize a document, draft a message, prepare a consumer
+complaint) that guide the assistant to use free steps first and to ask before any paid call.
+
 ```text
 Claude Code (sole orchestrator)
         |
@@ -318,6 +322,23 @@ marked `FALLIDO` with the last error instead of staying `EN_CURSO`.
 | `cerebro_indice` | List the local Markdown knowledge index | “Show the knowledge topics available in the server.” |
 | `cerebro_leer` | Read one indexed knowledge reference | “Read the topic reference `…`.” |
 | `cerebro_buscar` | Search the local knowledge base | “Search the knowledge base for retry guidance.” |
+| `contrastar` | Ask the same question to up to 3 configured models in parallel to compare answers | “Cross-check this decision with contrastar and tell me where they disagree.” |
+| `list_documentos` | List files in the allowed folders with size, type, and estimated maximum analysis cost (free) | “Which documents can you read? How much would analyzing them cost?” |
+
+### Everyday recipes (MCP prompts)
+
+Six prompts appear as slash commands in clients that support MCP prompts (in Claude Code:
+`/mcp__orquesta-mcp__<name>`): `segunda_opinion`, `revisar_contrato`, `comparar_presupuestos`,
+`resumir_documento`, `redactar_respuesta`, and `preparar_reclamacion`. Each one tells the assistant to
+start with free steps, state the number of paid calls and their approximate cost, wait for
+confirmation, flag confidential documents, and recommend a professional where appropriate. They are
+instructions, not legal or financial advice.
+
+### Basic profile
+
+Set `MEGACEREBRO_HERRAMIENTAS=basico` in the server environment to expose only the seven everyday
+tools (`ask_model`, `contrastar`, `analyze_documents`, `list_documentos`, `job_status`,
+`list_providers`, `consumo`). Fewer tool definitions means less context used by the assistant.
 
 The repository ships DeepSeek, OpenAI, xAI, and Gemini entries for `ask_model`; additional HTTPS
 Chat Completions-compatible providers are configurable as described below. See

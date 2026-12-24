@@ -37,10 +37,31 @@ Abre Claude Code, escribe `/mcp` y comprueba que aparece **orquesta-mcp**.
 | Quieres… | Escribe a Claude | ¿Cuesta? |
 |---|---|---|
 | Ver si está bien configurado | «Usa list_providers» | No |
+| Ver qué documentos puede leer y cuánto costaría | «¿Qué documentos tengo?» (usa list_documentos) | No |
+| Contrastar una decisión con varias IAs | «Contrasta con varias IAs si me conviene…» (usa contrastar) | Sí, una llamada por IA |
 | Una segunda opinión | «Pregunta a deepseek con ask_model qué riesgos ve en este plan: …» | Sí |
 | Resumir un PDF | «Usa analyze_documents con contrato.pdf y dime las fechas clave» | Sí |
 | Una imagen | «Crea con image_submit una ilustración sencilla de…» y luego «mira el estado del trabajo» | Sí |
 | Saber cuánto llevas gastado | «Usa consumo» | No |
+
+## Recetas listas para el día a día
+
+En Claude Code escribe `/` y busca **orquesta-mcp**: encontrarás recetas que guían todo el proceso y
+siempre te preguntan antes de gastar.
+
+| Receta | Para qué |
+|---|---|
+| `revisar_contrato` | Ver permanencias, penalizaciones, renovaciones y letra pequeña antes de firmar |
+| `comparar_presupuestos` | Poner varios presupuestos en una tabla y elegir el mejor |
+| `segunda_opinion` | Una respuesta contrastada con varias IAs en decisiones importantes |
+| `resumir_documento` | Entender un documento largo en lenguaje sencillo |
+| `redactar_respuesta` | Escribir un correo o mensaje (gratis) |
+| `preparar_reclamacion` | Redactar una reclamación y saber los pasos (gratis) |
+
+No sustituyen a un abogado, médico o asesor: te ayudan a preparar las preguntas correctas.
+
+¿Quieres que el asistente vea menos herramientas? Arranca el servidor con
+`MEGACEREBRO_HERRAMIENTAS=basico` y solo verá las de uso diario.
 
 ## Para no llevarte sustos con el gasto
 

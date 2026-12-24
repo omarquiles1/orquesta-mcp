@@ -42,7 +42,7 @@ blockquote{margin:8px 0; padding:8px 12px; background:#F2EEE2; border-left:3px s
 <code>cerebro_leer</code> y <code>cerebro_buscar</code>, sin red ni coste. JARVIS carga
 <code>cerebro.py</code> como archivo y mete en el prompt de cada agente su guía
 (<code>guias/investigar|implementar|revisar</code>). <code>ask_model</code> admite endpoints adicionales
-compatibles con OpenAI Chat Completions usando claves dinámicas en el entorno. Pasan los 125 tests
+compatibles con OpenAI Chat Completions usando claves dinámicas en el entorno. Pasan los 132 tests
 offline y ruff no da avisos. El wheel incluye su configuración por defecto y el gasto local registra
 imágenes y discrepancias de modelo; submit no reintenta peticiones ambiguas.
 Se añaden guías manuales para investigación, selección de harnesses y recetas con trazabilidad de
@@ -54,7 +54,7 @@ fuentes; no son conectores ni automatizaciones del servidor.
 <tr><td>Código</td><td>Checkout local (la ruta depende de cada instalación) · Python, tests y <code>conocimiento/</code></td></tr>
 <tr><td>Repositorio</td><td><code>orquesta-mcp</code> (antes <code>megacerebro-mcp</code>), rama <code>main</code></td></tr>
 <tr><td>Stack</td><td>Python 3.12 · uv (<code>pyproject.toml</code> + <code>uv.lock</code>) · <code>mcp</code> 2.3 (<code>MCPServer</code>) · openai 3.41 · google-genai 2.34 · httpx · pydantic-settings · ruff</td></tr>
-<tr><td>Tests</td><td><span class="ok">125/125</span> y <code>ruff check</code> limpio. Sin llamadas a proveedores; incluye mocks de costes, timeouts e instalación</td></tr>
+<tr><td>Tests</td><td><span class="ok">132/132</span> y <code>ruff check</code> limpio. Sin llamadas a proveedores; incluye mocks de costes, timeouts e instalación</td></tr>
 <tr><td>Prueba con claves reales</td><td><span class="pend">Pendiente</span>: hay que rellenar <code>.env</code> y ejecutar <code>scripts/smoke_test.py</code> (tabla OK/FALLO, latencia y coste)</td></tr>
 <tr><td>Registro en Claude Code</td><td><span class="pend">Pendiente</span> (comando <code>claude mcp add</code> en el README)</td></tr>
 <tr><td>Madurez</td><td>v0.2 robusta, sin uso real todavía</td></tr>
@@ -152,7 +152,7 @@ fuentes; no son conectores ni automatizaciones del servidor.
 <table>
 <tr><th style="width:22%">Archivo</th><th>Responsabilidad</th></tr>
 <tr><td><code>cerebro.py</code></td><td>Base de conocimiento local: cada <code>conocimiento/NN-*.md</code> es un pilar con temas (<code>id:</code> y <code>resumen:</code> bajo cada título). Índice, lectura por referencia (sin tildes ni mayúsculas, con sugerencias si no existe) y búsqueda BM25. Recarga sola si cambia un archivo. Solo biblioteca estándar: JARVIS lo importa sin el SDK <code>mcp</code> (por eso <code>__init__.py</code> importa el servidor de forma perezosa)</td></tr>
-<tr><td><code>server.py</code></td><td>Define las 12 herramientas MCP y sus descripciones (para qué sirve, cuándo NO usarla, qué devuelve). Valida la configuración al arrancar y <code>_safe()</code> convierte cualquier excepción en texto sin traza</td></tr>
+<tr><td><code>server.py</code></td><td>Define las 14 herramientas MCP y las 6 recetas (prompts) y sus descripciones (para qué sirve, cuándo NO usarla, qué devuelve). Valida la configuración al arrancar y <code>_safe()</code> convierte cualquier excepción en texto sin traza</td></tr>
 <tr><td><code>settings.py</code></td><td>Claves desde el <code>.env</code> del directorio de trabajo; configuración fuente o wheel empaquetada. Rutas relativas de documentos se resuelven desde la raíz del proyecto/configuración y se validan; yaml inválido da <code>ConfigError</code> sin tumbar el proceso</td></tr>
 <tr><td><code>providers.py</code></td><td><code>LLMRouter</code>: un <code>AsyncOpenAI</code> por proveedor con timeout y parámetro de tokens propio. Conserva modelo solicitado y devuelto; si difieren, calcula con la tarifa solicitada y deja aviso en respuesta y gasto</td></tr>
 <tr><td><code>documents.py</code></td><td><code>check_path()</code>: solo rutas absolutas, resueltas con <code>Path.resolve()</code>, dentro de <code>allowed_dirs</code>, existentes y de 50 MB como máximo. Usa la Files API para PDF y archivos de más de 15 MB</td></tr>
@@ -267,6 +267,7 @@ fuentes; no son conectores ni automatizaciones del servidor.
 <h2>10. Historial</h2>
 <table>
 <tr><th style="width:13%">Fecha</th><th style="width:9%">Versión</th><th>Cambio</th></tr>
+<tr><td>24/12/2026</td><td>unreleased</td><td>Enfoque polivalente: 6 recetas cotidianas como prompts MCP (contratos, presupuestos, segunda opinión, resúmenes, mensajes, reclamaciones) que empiezan por lo gratuito y piden permiso antes de pagar; <code>contrastar</code> (misma pregunta a hasta 3 IAs, con el tope aplicado a todas); <code>list_documentos</code> (gratis, con coste máximo estimado); perfil <code>MEGACEREBRO_HERRAMIENTAS=basico</code> con 7 herramientas para ahorrar contexto.</td></tr>
 <tr><td>24/12/2026</td><td>unreleased</td><td>Tope de gasto con reservas: cada llamada de pago reserva su peor caso antes de enviarse, de modo que llamadas simultáneas o prompts enormes no superan el tope (PDF estimados por páginas: hasta 1.120 tokens/página según la documentación de Gemini); la reserva se libera al terminar o fallar. Títulos y anotaciones MCP (de pago = <em>open world</em>, locales = solo lectura). Un trabajo de imagen con 5 consultas fallidas seguidas pasa a FALLIDO. Guía rápida en español (<code>docs/GUIA-RAPIDA.md</code>).</td></tr>
 <tr><td>24/12/2026</td><td>unreleased</td><td>Usabilidad: <code>megacerebro-mcp --check</code> diagnostica la instalación sin red (claves presentes sin mostrarlas, carpetas, permisos de <code>.env</code>, tope); <code>analyze_documents</code> acepta rutas relativas a una carpeta permitida sin poder salir de ella; <code>list_providers</code> avisa si falta la carpeta. Descargas de imágenes con tope de 50 MB y solo extensiones de imagen.</td></tr>
 <tr><td>23/12/2026</td><td>unreleased</td><td>Auditoría de seguridad: cada clave conocida solo viaja por https a su dominio oficial (validado al cargar y antes de cada petición); la clave de fal solo va al host de la cola y las descargas exigen https; instalado, un <code>config/</code> o <code>.env</code> del directorio de arranque no cambia configuración ni rutas; <code>outputs/</code> y <code>logs/</code> se crean privados (0700); acciones de CI fijadas a SHA; <code>SECURITY.md</code>.</td></tr>

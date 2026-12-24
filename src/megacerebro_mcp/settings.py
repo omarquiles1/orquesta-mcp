@@ -112,6 +112,8 @@ class Settings(BaseSettings):
     outputs_dir: Path = Field(default_factory=lambda: runtime_root() / "outputs")
     log_file: Path = Field(default_factory=lambda: runtime_root() / "logs" / "orquesta-mcp.log")
     log_level: str = "INFO"
+    # basico: solo las herramientas de uso diario (menos contexto para el asistente); completo: todas.
+    herramientas: str = "completo"
 
     @classmethod
     def settings_customise_sources(

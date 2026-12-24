@@ -15,7 +15,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from .cerebro import Cerebro, CerebroError
-from .documents import MB, DocumentAnalyzer, check_path, tokens_maximos
+from .documents import MB, DocumentAnalyzer, check_path, guess_mime, tokens_maximos
 from .gasto import Gasto
 from .images import AmbiguousSubmitError, FalClient
 from .jobs import MAX_FALLOS, JobRecord, JobStore
@@ -61,7 +61,12 @@ TITULOS = {
     "cerebro_indice": ("Índice del conocimiento", LOCAL),
     "cerebro_leer": ("Leer conocimiento", LOCAL),
     "cerebro_buscar": ("Buscar en el conocimiento", LOCAL),
+    "contrastar": ("Contrastar con varias IAs (de pago)", PAGO),
+    "list_documentos": ("Ver mis documentos", LOCAL),
 }
+# Perfil básico (MEGACEREBRO_HERRAMIENTAS=basico): lo de uso diario, para no llenar el contexto.
+BASICO = {"ask_model", "contrastar", "analyze_documents", "list_documentos", "job_status", "list_providers", "consumo"}
+MAX_CONTRASTE = 3
 
 
 def _tool():
@@ -181,6 +186,85 @@ async def ask_model(provider: str, prompt: str, system: str | None = None, model
         return await app.jobs.run_with_deadline(
             "ask", name, model or p.default_model, prompt, text(), app.cfg.defaults.tool_deadline_s
         )
+
+    return await _safe(run)
+
+
+@_tool()
+async def contrastar(pregunta: str, proveedores: list[str] | None = None) -> str:
+    """Hace la MISMA pregunta a varias IAs a la vez (hasta 3) para ver en qué coinciden y en qué no.
+
+    Cuándo usarla: decisiones con consecuencias (salud, dinero, legal, compras, técnicas) en las que
+    una sola respuesta puede equivocarse; antes, dile al usuario cuántas llamadas de pago se harán.
+    Cuándo NO: preguntas sencillas que puedes responder tú; nunca para sustituir a un profesional.
+
+    Args:
+        pregunta: la pregunta completa y autocontenida.
+        proveedores: nombres (deepseek, openai, xai, gemini…); si se omite, los que tengan clave (máx. 3).
+
+    Devuelve: una sección por IA con su respuesta, 'PENDIENTE job_id=…' o 'ERROR: …'. Compáralas tú
+    y señala al usuario coincidencias, discrepancias y qué conviene verificar en una fuente fiable.
+    Cada IA es una llamada de pago y el tope diario se aplica a todas juntas.
+    """
+    async def run() -> str:
+        app = get_app()
+        if proveedores:
+            nombres = list(dict.fromkeys(n.strip().lower() for n in proveedores if n.strip()))
+        else:
+            nombres = [n for n, p in app.cfg.providers.items() if app.settings.key(p.api_key_env)]
+        if not nombres:
+            raise ToolError("No hay ningún proveedor con clave. Añade al menos una en .env (list_providers lo "
+                            "muestra) o responde sin contrastar.")
+        if len(nombres) > MAX_CONTRASTE:
+            if proveedores:
+                raise ToolError(f"Como mucho {MAX_CONTRASTE} proveedores por contraste (cada uno cuesta).")
+            nombres = nombres[:MAX_CONTRASTE]
+        respuestas = await asyncio.gather(*(ask_model(n, pregunta) for n in nombres))
+        partes = [f"## {n}\n{r}" for n, r in zip(nombres, respuestas, strict=True)]
+        return (f"Contraste de {len(nombres)} IA(s). Compara las respuestas antes de concluir.\n\n"
+                + "\n\n".join(partes))
+
+    return await _safe(run)
+
+
+@_tool()
+async def list_documentos() -> str:
+    """Lista los archivos que analyze_documents puede leer (carpetas permitidas), con tamaño, tipo y
+    coste máximo estimado de analizarlos. Sin red ni coste.
+
+    Cuándo usarla: el usuario habla de «mi contrato», «la factura» o «el PDF» sin dar ruta, o antes de
+    analizar para avisar del coste. Cuándo NO: para leer el contenido (usa analyze_documents).
+
+    Devuelve: una línea por archivo con su nombre relativo (úsalo tal cual en analyze_documents), o
+    cómo crear la carpeta si no existe.
+    """
+    async def run() -> str:
+        app = get_app()
+        doc = app.cfg.documents
+        g = app.cfg.providers.get("gemini")
+        precio = g.pricing.get(doc.model) if g else None
+        lineas: list[str] = []
+        for base in doc.allowed_dirs:
+            if not base.is_dir():
+                lineas.append(f"(no existe {base}: créala y guarda ahí los documentos)")
+                continue
+            for f in sorted(base.rglob("*")):
+                if len(lineas) >= 200:
+                    lineas.append("… (más de 200 archivos; organiza en subcarpetas)")
+                    break
+                rel = f.relative_to(base)
+                if any(part.startswith(".") for part in rel.parts) or not f.is_file():
+                    continue
+                try:
+                    real = check_path(str(f), doc.allowed_dirs, doc.max_file_mb * MB)
+                except ToolError:
+                    continue      # enlaces que salen de la carpeta o archivos demasiado grandes
+                coste = ""
+                if precio is not None:
+                    tope = (tokens_maximos(real) * precio.input + app.cfg.defaults.max_tokens * precio.output)
+                    coste = f" · coste máx. ≈ {tope / 1_000_000:.3f} USD"
+                lineas.append(f"{rel.as_posix()} · {real.stat().st_size / 1024:.0f} KB · {guess_mime(real)}{coste}")
+        return "\n".join(lineas) if lineas else "No hay documentos en las carpetas permitidas."
 
     return await _safe(run)
 
@@ -603,4 +687,19 @@ def main() -> None:
     except ConfigError as e:
         log.error("Configuración inválida: %s. El servidor arranca igualmente; "
                   "las herramientas devolverán el error.", e)
+    aplicar_perfil(settings.herramientas)
     mcp.run("stdio")
+
+
+def aplicar_perfil(perfil: str) -> None:
+    """basico deja solo BASICO; cualquier otro valor (completo) deja todas."""
+    if perfil.strip().lower() != "basico":
+        return
+    for nombre in set(TITULOS) - BASICO:
+        mcp.remove_tool(nombre)
+    log.info("Perfil básico: %d herramientas", len(BASICO))
+
+
+from . import recetas  # noqa: E402  (registra los prompts en mcp)
+
+recetas.registrar(mcp)

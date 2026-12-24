@@ -139,4 +139,4 @@ async def test_herramientas_mcp(app):
 
 def test_herramientas_registradas_en_el_servidor():
     nombres = {t.name for t in asyncio.run(server.mcp.list_tools())}
-    assert {"skills_buscar", "skills_leer"} <= nombres and len(nombres) == 12
+    assert {"skills_buscar", "skills_leer"} <= nombres and len(nombres) == 14
