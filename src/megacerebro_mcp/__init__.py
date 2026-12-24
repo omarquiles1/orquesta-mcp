@@ -8,6 +8,12 @@ __all__ = ["main"]
 
 
 def main() -> None:
+    import sys
+
+    if sys.argv[1:] == ["--check"]:
+        from .doctor import run
+
+        raise SystemExit(run())
     from .server import main as _main
 
     _main()

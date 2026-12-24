@@ -4,6 +4,8 @@
 Orquesta uses stdio, returns short work directly, and persists longer jobs for later polling.
 Provider access, document permissions, and optional daily spending limits are configured explicitly.
 
+**¿Hablas español y no eres técnico?** Empieza por la [guía rápida](docs/GUIA-RAPIDA.md).
+
 ```text
 Claude Code (sole orchestrator)
         |
@@ -201,7 +203,15 @@ uv run ruff check
 uv run pytest -q
 ```
 
-In Claude Code, `list_providers` checks the local configuration without making a provider request.
+To diagnose the installation locally (no network, no cost, key values never shown), run:
+
+```sh
+uv run megacerebro-mcp --check
+```
+
+It reports config validity, which keys are present, missing document folders, `.env` permissions,
+and whether a daily cap is set. In Claude Code, `list_providers` checks the same configuration
+without making a provider request.
 
 Review `config/providers.yaml` before connecting the server. In a source checkout,
 `documents.allowed_dirs` defaults to `./documents` under the checkout root. In a wheel install it
@@ -274,8 +284,10 @@ uv add "megacerebro-mcp @ git+https://github.com/omarquiles1/orquesta-mcp.git@<c
 ```
 
 The installed `megacerebro-mcp` command reads `.env`, writes `outputs/` and `logs/`, and resolves
-the default `./documents` from its launch directory. A project can provide its own
-`config/providers.yaml` there, or set `MEGACEREBRO_PROVIDERS_FILE` to an explicit config path.
+the default `./documents` from its launch directory. It uses the packaged configuration unless
+`MEGACEREBRO_PROVIDERS_FILE` is set as a real environment variable (for example in the MCP client
+config): a `config/providers.yaml` or `.env` inside the launch directory cannot switch the
+configuration, outputs, or log paths, because that directory may be an untrusted clone.
 Relative document paths in a custom config resolve from that config's project root. Relative
 `allowed_dirs` are refused when that base would be the home directory or the filesystem root (on
 case-insensitive file systems `./documents` there would be the whole `Documents` folder): launch
@@ -286,6 +298,11 @@ root. The wheel does not bundle `conocimiento/` or `skills/`: in an installed co
 and `skills_*` tools only work if those folders exist in the launch directory or are configured.
 
 ## Tools
+
+Each tool declares an MCP title and hints: the three paid tools are marked as non-read-only and
+*open world* (they reach external providers), so clients that honour hints can ask for confirmation;
+local tools are marked read-only. An image job whose status checks fail five times in a row is
+marked `FALLIDO` with the last error instead of staying `EN_CURSO`.
 
 | Tool | Use it to… | Example request to Claude |
 |---|---|---|
@@ -352,7 +369,7 @@ the corresponding prompt:
 ```text
 1. "Use ask_model with the deepseek provider to review this design: [paste a short design].
    Return the top three risks and one alternative."
-2. "Use analyze_documents on documents/sample.pdf and summarize its recommendations."
+2. "Use analyze_documents on sample.pdf and summarize its recommendations."
 3. "Use image_submit to create a simple blue-and-white illustration of a message queue.
    Then poll the returned job_id with job_status until it completes."
 ```
@@ -398,7 +415,7 @@ Example workflow:
 | `defaults.presupuesto_diario_usd` | Optional estimated daily cap for model, document, and image submissions; unset means no cap |
 | `outputs/jobs.json` | Persisted asynchronous job state |
 
-Keep secrets out of YAML and source control. Configure only model IDs and prices that have been checked against the providers' official documentation. Provider API usage is billed separately by each provider; the daily cap uses local estimates, refuses calls with unknown prices, and rejects image submissions whose configured estimate would reach the cap. It is not a provider-side billing limit. Image submissions are logged when accepted; ambiguous timeouts are conservatively logged as potentially billable. When a provider reports a different model ID, the requested model's price is used and the discrepancy is logged; Gemini thinking tokens are counted as output.
+Keep secrets out of YAML and source control. Configure only model IDs and prices that have been checked against the providers' official documentation. Provider API usage is billed separately by each provider; the daily cap uses local estimates, refuses calls with unknown prices, and reserves each call's worst-case cost before sending it (about 2 characters per input token, up to 1,120 tokens per PDF page as documented by Gemini, plus the full `max_tokens` output, or the configured image price), so concurrent or oversized calls cannot jointly exceed the cap; the reservation is replaced by the real cost when the call ends. It is not a provider-side billing limit. Image submissions are logged when accepted; ambiguous timeouts are conservatively logged as potentially billable. When a provider reports a different model ID, the requested model's price is used and the discrepancy is logged; Gemini thinking tokens are counted as output.
 
 ## Troubleshooting
 
@@ -408,9 +425,36 @@ Keep secrets out of YAML and source control. Configure only model IDs and prices
 | A tool reports a missing API key | Add the named variable to `.env`, then restart the MCP server |
 | `PENDIENTE job_id=…` | The request is still running; call `job_status` with that ID |
 | `429` or a provider timeout | Check provider limits/status and the relevant timeout/retry settings. An image-submit timeout is ambiguous: Orquesta does not retry the POST, so check the fal.ai queue before manually submitting again |
-| A document path is rejected | Add its trusted parent directory to `documents.allowed_dirs` and restart the server |
+| A document path is rejected | Use a path relative to an allowed folder (`report.pdf`) or an absolute one inside it; otherwise add its trusted parent directory to `documents.allowed_dirs` and restart the server |
+| Not sure what is misconfigured | Run `uv run megacerebro-mcp --check` |
 | A model ID is rejected | Check `list_providers` and the provider's official model documentation, then update the YAML |
 | `xai` does not search X | Expected: X search is not implemented |
+
+## Security
+
+Orquesta is designed so that a provider key can only reach that provider:
+
+- **Keys stay local.** Keys are read from `.env` or real environment variables, never from the YAML,
+  and are masked in logs and error messages. `.env`, `outputs/`, `logs/`, and `documents/` are
+  git-ignored. `outputs/` and `logs/` are created owner-only (`0700`).
+- **Keys are bound to their official hosts.** `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`,
+  `GEMINI_API_KEY`, and `FAL_KEY` are only sent over HTTPS to `api.deepseek.com`, `api.openai.com`,
+  `api.x.ai`, `generativelanguage.googleapis.com`, and `queue.fal.run`. A modified `providers.yaml`
+  pointing them elsewhere is rejected at load time and again before each request. Custom providers
+  must use their own key variable.
+- **fal.ai tracking URLs are validated.** The fal key is only sent to the configured queue host, even
+  if a response or an edited `outputs/jobs.json` contains another URL; images download over HTTPS only.
+- **Documents are allow-listed.** `analyze_documents` reads only inside `documents.allowed_dirs`
+  (symlinks resolved), and relative entries are refused when they would resolve from the home
+  directory or the filesystem root. Files sent to Gemini leave your machine.
+- **Untrusted folders cannot reconfigure an installed copy** (see above).
+- **Model output is untrusted text.** Answers from other models, documents, and images may contain
+  prompt-injection attempts; the MCP client should treat them as data, not instructions.
+- **Spending.** Use `presupuesto_diario_usd` *and* the provider's own billing limits; the local cap is an estimate.
+
+Never paste keys into prompts, issues, or a shared `.mcp.json`. If a key is exposed, revoke it in the
+provider dashboard first, then replace it in `.env`. To report a vulnerability, see
+[`SECURITY.md`](SECURITY.md).
 
 ## Development
 

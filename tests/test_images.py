@@ -231,3 +231,30 @@ async def test_status_get_still_retried_after_single_attempt_submit(app):
 
     assert sub.call_count == 1
     assert out.startswith("EN_CURSO") and polls.call_count == 2
+
+
+
+@respx.mock
+async def test_job_marked_failed_after_repeated_poll_errors(app):
+    respx.post(SUBMIT).mock(return_value=submit_ok())
+    respx.get(STATUS).mock(return_value=httpx.Response(200, json={"status": "COMPLETED"}))
+    respx.get(RESULT).mock(return_value=httpx.Response(200, json={"images": []}))
+    job_id = job_id_of(await server.image_submit("x"))
+
+    outs = [await server.job_status(job_id) for _ in range(5)]
+
+    assert all(o.startswith("ERROR") and "intento" in o for o in outs[:4])
+    assert outs[4].startswith("FALLIDO") and "5 consultas fallidas" in outs[4]
+    assert (await server.job_status(job_id)).startswith("FALLIDO")
+
+
+@respx.mock
+async def test_old_jobs_without_failure_counter_still_load(app, settings):
+    path = settings.outputs_dir / "jobs.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps([{"job_id": "img-viejo", "kind": "image", "provider": "fal", "model": "m",
+                                 "prompt": "p", "status": "COMPLETADO", "result": "ok",
+                                 "created_at": "2026-12-01T10:00:00", "updated_at": "2026-12-01T10:00:00"}]),
+                    encoding="utf-8")
+    from megacerebro_mcp.jobs import JobStore
+    assert JobStore(path).get("img-viejo").fallos == 0

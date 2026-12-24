@@ -22,6 +22,13 @@ async def test_stdio_handshake_without_keys(tmp_path: Path):
         tools = (await session.list_tools()).tools
         assert {t.name for t in tools} >= TOOLS
         assert all(t.description and "Cuándo" in t.description for t in tools if t.name != "list_jobs")
+        by_name = {t.name: t for t in tools}
+        for name in ("ask_model", "analyze_documents", "image_submit"):
+            ann = by_name[name].annotations
+            assert ann.open_world_hint is True and ann.read_only_hint is False and "pago" in by_name[name].title
+        for name in ("list_providers", "consumo", "cerebro_buscar", "skills_leer"):
+            assert by_name[name].annotations.read_only_hint is True
+            assert by_name[name].annotations.open_world_hint is False
 
         res = await session.call_tool("ask_model", {"provider": "deepseek", "prompt": "x"})
         assert res.content[0].text.startswith("ERROR: Falta DEEPSEEK_API_KEY en .env")

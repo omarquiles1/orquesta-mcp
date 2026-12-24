@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 
 Status = Literal["EN_CURSO", "COMPLETADO", "FALLIDO"]
 MAX_JOBS_KEPT = 200
+MAX_FALLOS = 5
 
 
 def now_iso() -> str:
@@ -45,6 +46,7 @@ class JobRecord(BaseModel):
     created_at: str
     updated_at: str
     remote: dict[str, str] | None = None  # fal: request_id, status_url, response_url
+    fallos: int = 0  # consultas fallidas seguidas (imágenes); al llegar a MAX_FALLOS pasa a FALLIDO
 
     @property
     def done(self) -> bool:
@@ -82,7 +84,7 @@ class JobStore:
         jobs = sorted(self._jobs.values(), key=lambda j: j.created_at)[-MAX_JOBS_KEPT:]
         payload = json.dumps([j.model_dump() for j in jobs], ensure_ascii=False, indent=1)
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".jobs-", suffix=".tmp")
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(payload)

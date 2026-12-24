@@ -27,10 +27,10 @@ async def test_variant_response_model_uses_requested_model_price(app, llm):
     requested = "deepseek-v4-pro"
     precio = app.cfg.providers["deepseek"].pricing[requested]
     coste_esperado = round((12 * precio.input + 3 * precio.output) / 1_000_000, 9)
-    app.cfg.defaults.presupuesto_diario_usd = coste_esperado
     llm.responses = [(200, completion("hola", model=actual))]
 
     out = await server.ask_model("deepseek", "di hola")
+    app.cfg.defaults.presupuesto_diario_usd = coste_esperado
 
     fila = app.gasto.filas()[0]
     assert "proveedor informó" in out and "tarifa: deepseek-v4-pro" in out
@@ -97,3 +97,33 @@ def test_gasto_ignora_lineas_rotas_y_filtra_por_dias(tmp_path):
     assert g.hoy_usd(hoy) == 0.25
     g.comprobar(None, hoy)
     g.comprobar(0.3, hoy)
+
+
+async def test_reservas_impiden_superar_el_tope_con_llamadas_simultaneas(app, llm):
+    import asyncio
+
+    from megacerebro_mcp.server import _peor_caso
+    precio = app.cfg.providers["deepseek"].pricing["deepseek-v4-pro"]
+    una = _peor_caso(0, app.cfg.defaults.max_tokens, precio)
+    app.cfg.defaults.presupuesto_diario_usd = una * 1.5      # cabe una reserva, no dos
+    llm.responses = [(200, completion("ok"))]
+
+    a, b = await asyncio.gather(server.ask_model("deepseek", "x"), server.ask_model("deepseek", "x"))
+
+    assert a.startswith("ok") and b.startswith("ERROR: Presupuesto diario agotado")
+    assert len(llm.requests) == 1
+    assert app.gasto._reservas == {}                          # la reserva se libera al terminar
+    assert (await server.ask_model("deepseek", "x")).startswith("ok")   # el gasto real era pequeño
+
+
+async def test_reserva_se_libera_si_la_llamada_falla(app, llm):
+    app.cfg.defaults.presupuesto_diario_usd = 1.0
+    llm.responses = [(401, {"error": {"message": "bad key"}})]
+    assert (await server.ask_model("deepseek", "x")).startswith("ERROR: 401")
+    assert app.gasto._reservas == {}
+
+
+async def test_un_prompt_enorme_no_cabe_en_el_tope(app, llm):
+    app.cfg.defaults.presupuesto_diario_usd = 0.05
+    out = await server.ask_model("deepseek", "x" * 200_000)
+    assert out.startswith("ERROR: Presupuesto diario agotado") and llm.requests == []

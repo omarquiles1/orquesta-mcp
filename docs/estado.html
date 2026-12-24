@@ -42,7 +42,7 @@ blockquote{margin:8px 0; padding:8px 12px; background:#F2EEE2; border-left:3px s
 <code>cerebro_leer</code> y <code>cerebro_buscar</code>, sin red ni coste. JARVIS carga
 <code>cerebro.py</code> como archivo y mete en el prompt de cada agente su guía
 (<code>guias/investigar|implementar|revisar</code>). <code>ask_model</code> admite endpoints adicionales
-compatibles con OpenAI Chat Completions usando claves dinámicas en el entorno. Pasan los 97 tests
+compatibles con OpenAI Chat Completions usando claves dinámicas en el entorno. Pasan los 125 tests
 offline y ruff no da avisos. El wheel incluye su configuración por defecto y el gasto local registra
 imágenes y discrepancias de modelo; submit no reintenta peticiones ambiguas.
 Se añaden guías manuales para investigación, selección de harnesses y recetas con trazabilidad de
@@ -54,7 +54,7 @@ fuentes; no son conectores ni automatizaciones del servidor.
 <tr><td>Código</td><td>Checkout local (la ruta depende de cada instalación) · Python, tests y <code>conocimiento/</code></td></tr>
 <tr><td>Repositorio</td><td><code>orquesta-mcp</code> (antes <code>megacerebro-mcp</code>), rama <code>main</code></td></tr>
 <tr><td>Stack</td><td>Python 3.12 · uv (<code>pyproject.toml</code> + <code>uv.lock</code>) · <code>mcp</code> 2.3 (<code>MCPServer</code>) · openai 3.41 · google-genai 2.34 · httpx · pydantic-settings · ruff</td></tr>
-<tr><td>Tests</td><td><span class="ok">97/97</span> y <code>ruff check</code> limpio. Sin llamadas a proveedores; incluye mocks de costes, timeouts e instalación</td></tr>
+<tr><td>Tests</td><td><span class="ok">125/125</span> y <code>ruff check</code> limpio. Sin llamadas a proveedores; incluye mocks de costes, timeouts e instalación</td></tr>
 <tr><td>Prueba con claves reales</td><td><span class="pend">Pendiente</span>: hay que rellenar <code>.env</code> y ejecutar <code>scripts/smoke_test.py</code> (tabla OK/FALLO, latencia y coste)</td></tr>
 <tr><td>Registro en Claude Code</td><td><span class="pend">Pendiente</span> (comando <code>claude mcp add</code> en el README)</td></tr>
 <tr><td>Madurez</td><td>v0.2 robusta, sin uso real todavía</td></tr>
@@ -267,6 +267,9 @@ fuentes; no son conectores ni automatizaciones del servidor.
 <h2>10. Historial</h2>
 <table>
 <tr><th style="width:13%">Fecha</th><th style="width:9%">Versión</th><th>Cambio</th></tr>
+<tr><td>24/12/2026</td><td>unreleased</td><td>Tope de gasto con reservas: cada llamada de pago reserva su peor caso antes de enviarse, de modo que llamadas simultáneas o prompts enormes no superan el tope (PDF estimados por páginas: hasta 1.120 tokens/página según la documentación de Gemini); la reserva se libera al terminar o fallar. Títulos y anotaciones MCP (de pago = <em>open world</em>, locales = solo lectura). Un trabajo de imagen con 5 consultas fallidas seguidas pasa a FALLIDO. Guía rápida en español (<code>docs/GUIA-RAPIDA.md</code>).</td></tr>
+<tr><td>24/12/2026</td><td>unreleased</td><td>Usabilidad: <code>megacerebro-mcp --check</code> diagnostica la instalación sin red (claves presentes sin mostrarlas, carpetas, permisos de <code>.env</code>, tope); <code>analyze_documents</code> acepta rutas relativas a una carpeta permitida sin poder salir de ella; <code>list_providers</code> avisa si falta la carpeta. Descargas de imágenes con tope de 50 MB y solo extensiones de imagen.</td></tr>
+<tr><td>23/12/2026</td><td>unreleased</td><td>Auditoría de seguridad: cada clave conocida solo viaja por https a su dominio oficial (validado al cargar y antes de cada petición); la clave de fal solo va al host de la cola y las descargas exigen https; instalado, un <code>config/</code> o <code>.env</code> del directorio de arranque no cambia configuración ni rutas; <code>outputs/</code> y <code>logs/</code> se crean privados (0700); acciones de CI fijadas a SHA; <code>SECURITY.md</code>.</td></tr>
 <tr><td>23/12/2026</td><td>unreleased</td><td>Revisión del cambio de gasto: <code>analyze_documents</code> registra el modelo informado por Gemini, cobra con la tarifa solicitada, suma los tokens de razonamiento como salida y no confunde 0 tokens con desconocido. <code>allowed_dirs</code> relativas se rechazan si la base es la carpeta personal o la raíz. El checkout vuelve a leer su propio <code>.env</code>. <code>gemini-4-argon</code> (obsoleto) pasa a <code>gemini-4-carbon</code>.</td></tr>
 <tr><td>16/12/2026</td><td>unreleased</td><td>Fallback de costes a modelo solicitado con discrepancia registrada; presupuesto fail-closed ante precios desconocidos e incluye reservas estimadas de imágenes. Submit fal sin reintentos y timeout ambiguo registrado. Wheel incluye <code>providers.yaml</code>; rutas relativas y directorios de ejecución resueltos fuera del checkout. Tarifas oficiales revisadas.</td></tr>
 <tr><td>16/12/2026</td><td>unreleased</td><td>Dashboard visual de stdio/jobs/mocks; proveedores compatibles configurables con claves dinámicas; guía de integración como servidor MCP de proyecto. Incluye quickstart y demos con costes explícitos, recetas manuales de investigación, licencia MIT y borrador v0.1.0, más el ciclo acotado de automejora.</td></tr>

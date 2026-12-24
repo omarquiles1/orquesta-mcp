@@ -77,8 +77,23 @@ async def test_traversal_with_dotdot_rejected(app, fake, allowed_dir: Path, tmp_
     assert (await server.analyze_documents([str(sneaky)], "x")).startswith("ERROR: Ruta fuera")
 
 
-async def test_relative_path_rejected(app, fake):
-    assert (await server.analyze_documents(["notas.txt"], "x")).startswith("ERROR: Ruta relativa")
+async def test_relative_path_resolves_inside_allowed_dir(app, fake, allowed_dir: Path):
+    (allowed_dir / "sub").mkdir()
+    (allowed_dir / "sub" / "notas.txt").write_text("hola", encoding="utf-8")
+    out = await server.analyze_documents(["sub/notas.txt"], "x")
+    assert out.startswith("resumen")
+
+
+@pytest.mark.parametrize("raw", ["../fuera.txt", "sub/../../fuera.txt", "enlace/secreto.txt"])
+async def test_relative_path_cannot_escape_allowed_dir(app, fake, allowed_dir: Path, raw: str):
+    outside = allowed_dir.parent / "fuera"
+    outside.mkdir()
+    (outside / "secreto.txt").write_text("x", encoding="utf-8")
+    (allowed_dir.parent / "fuera.txt").write_text("x", encoding="utf-8")
+    (allowed_dir / "sub").mkdir()
+    (allowed_dir / "enlace").symlink_to(outside, target_is_directory=True)
+    out = await server.analyze_documents([raw], "x")
+    assert out.startswith("ERROR: Ruta fuera de las carpetas permitidas")
 
 
 async def test_missing_file(app, fake, allowed_dir: Path):
@@ -142,3 +157,39 @@ async def test_zero_output_tokens_are_counted_not_unknown(app, monkeypatch, allo
     fila = app.gasto.filas()[0]
     assert "AVISO" not in out and "0 salida" in out
     assert fila["salida"] == 0 and fila["coste_usd"] is not None and "modelo_solicitado" not in fila
+
+
+async def test_list_providers_flags_missing_document_folder(app, allowed_dir: Path):
+    assert "(no existe" not in await server.list_providers()
+    app.cfg.documents.allowed_dirs = [allowed_dir / "falta"]
+    assert "falta (no existe: créala)" in await server.list_providers()
+
+
+async def test_large_document_reservation_blocks_before_calling_gemini(app, fake, allowed_dir: Path):
+    doc = allowed_dir / "grande.txt"
+    doc.write_text("x" * 2_000_000, encoding="utf-8")
+    app.cfg.defaults.presupuesto_diario_usd = 0.10
+
+    out = await server.analyze_documents(["grande.txt"], "?")
+
+    assert out.startswith("ERROR: Presupuesto diario agotado") and fake.contents is None
+    assert app.gasto._reservas == {}
+
+
+
+def test_pdf_reservation_counts_pages_not_bytes(tmp_path: Path):
+    from megacerebro_mcp.documents import TOKENS_PAGINA_PDF, tokens_maximos
+    pdf = tmp_path / "tres.pdf"
+    pdf.write_bytes(b"%PDF-1.4 " + b"<< /Type /Pages >> " + b"<< /Type /Page >> " * 3 + b"x" * 5_000_000)
+    assert tokens_maximos(pdf) == 3 * TOKENS_PAGINA_PDF          # 5 MB de relleno no cuentan
+    compressed = tmp_path / "comprimido.pdf"
+    compressed.write_bytes(b"%PDF-1.7 objstm")
+    assert tokens_maximos(compressed) == 1000 * TOKENS_PAGINA_PDF  # sin páginas visibles: peor caso
+
+
+async def test_small_pdf_fits_a_modest_cap(app, fake, allowed_dir: Path):
+    pdf = allowed_dir / "contrato.pdf"
+    pdf.write_bytes(b"%PDF-1.4 " + b"<< /Type /Page >> " * 10 + b"x" * 3_000_000)
+    app.cfg.defaults.presupuesto_diario_usd = 0.10
+    out = await server.analyze_documents(["contrato.pdf"], "?")
+    assert out.startswith("resumen")

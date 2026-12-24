@@ -11,13 +11,14 @@ from urllib.parse import urlparse
 import httpx
 
 from .retry import ToolError, explain, status_of, with_retries
-from .settings import ProvidersConfig, Settings
+from .settings import ProvidersConfig, Settings, check_key_destination, https_host
 
 log = logging.getLogger(__name__)
 
 PROVIDER = "fal"
 MODEL_RE = re.compile(r"^[\w.-]+(/[\w.-]+)+$")
 EXT_BY_MIME = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
+MAX_IMAGE_BYTES = 50 * 1024 * 1024  # una imagen generada no debería acercarse; evita llenar disco o memoria
 
 
 class AmbiguousSubmitError(ToolError):
@@ -68,6 +69,7 @@ class FalClient:
 
     async def _call(self, method: str, url: str, *, auth: bool = True, model: str | None = None,
                     **kw: Any) -> httpx.Response:
+        self._check_destination(url, auth)
         headers = {"Authorization": f"Key {self._key()}"} if auth else None
 
         async def once() -> httpx.Response:
@@ -95,6 +97,49 @@ class FalClient:
                 raise ToolError(f"{message} No se reintentó automáticamente para evitar duplicados.") from e
             raise ToolError(message) from e
 
+    async def _download(self, url: str) -> tuple[bytes, str]:
+        """Descarga sin clave, por https, con reintentos y un tope de tamaño leído por trozos."""
+        self._check_destination(url, auth=False)
+
+        async def once() -> tuple[bytes, str]:
+            async with self._http.stream("GET", url) as r:
+                r.raise_for_status()
+                declared = r.headers.get("content-length")
+                if declared and declared.isdigit() and int(declared) > MAX_IMAGE_BYTES:
+                    raise ToolError(f"La imagen supera {MAX_IMAGE_BYTES // (1024 * 1024)} MB; no se descarga.")
+                chunks, total = [], 0
+                async for chunk in r.aiter_bytes():
+                    total += len(chunk)
+                    if total > MAX_IMAGE_BYTES:
+                        raise ToolError(f"La imagen supera {MAX_IMAGE_BYTES // (1024 * 1024)} MB; no se descarga.")
+                    chunks.append(chunk)
+                return b"".join(chunks), r.headers.get("content-type", "")
+
+        try:
+            return await with_retries(once, retries=self.defaults.max_retries, base=self.defaults.retry_base_s,
+                                      what="fal descarga")
+        except ToolError:
+            raise
+        except Exception as e:
+            raise ToolError(explain(e, provider=PROVIDER, key_env=self.cfg.api_key_env, timeout_s=self.cfg.timeout_s,
+                                    retries=self.defaults.max_retries)) from e
+
+    def _check_destination(self, url: str, auth: bool) -> None:
+        """La clave solo va al host de la cola configurada; las descargas sin clave, solo por https.
+
+        Protege frente a status_url/response_url manipuladas (respuesta inesperada o jobs.json editado).
+        """
+        host = https_host(url)
+        if host is None:
+            raise ToolError("fal.ai devolvió una URL no https o con credenciales; no se sigue por seguridad.")
+        if auth:
+            try:
+                check_key_destination(self.cfg.api_key_env, url)
+            except ValueError as e:
+                raise ToolError(f"No se envía la clave de fal.ai: {e}.") from e
+            if host != https_host(self.cfg.queue_url):
+                raise ToolError(f"No se envía la clave de fal.ai a {host}: solo a {https_host(self.cfg.queue_url)}.")
+
     def resolve_model(self, model: str | None) -> str:
         model = (model or self.cfg.default_model).strip().strip("/")
         if not MODEL_RE.match(model) or ".." in model:
@@ -118,8 +163,10 @@ class FalClient:
                     "de volver a enviarlo."
                 )
             missing = [k for k in ("request_id", "status_url", "response_url") if k not in data]
+            queue_host = https_host(self.cfg.queue_url)
             invalid = [k for k in ("request_id", "status_url", "response_url")
-                       if k in data and (not isinstance(data[k], str) or not data[k])]
+                       if k in data and (not isinstance(data[k], str) or not data[k]
+                                         or (k != "request_id" and https_host(data[k]) != queue_host))]
             if missing or invalid:
                 raise AmbiguousSubmitError(
                     f"fal.ai aceptó el envío pero faltan {missing} o son inválidos {invalid}; "
@@ -148,17 +195,19 @@ class FalClient:
         images = result.get("images") or ([result["image"]] if result.get("image") else [])
         if not images:
             raise ToolError("fal.ai terminó sin devolver imágenes. Prueba otro prompt o modelo.")
-        folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         stem = f"{datetime.now():%Y%m%d-%H%M%S}_{slugify(prompt)}"
         saved: list[Path] = []
         for img in images:
             url = img["url"] if isinstance(img, dict) else str(img)
             if url.startswith("data:"):
                 raise ToolError("fal.ai devolvió la imagen en base64 (data URI); usa un modelo que devuelva URL.")
-            r = await self._call("GET", url, auth=False)  # CDN: no se envía la clave
-            mime = (img.get("content_type") if isinstance(img, dict) else None) or r.headers.get("content-type", "")
-            ext = EXT_BY_MIME.get(mime.split(";")[0].strip()) or Path(urlparse(url).path).suffix or ".png"
+            content, header_mime = await self._download(url)  # CDN: no se envía la clave
+            mime = (img.get("content_type") if isinstance(img, dict) else None) or header_mime
+            # Solo extensiones de imagen: una URL no puede dejar un .html, .command o .sh en el disco.
+            suffix = Path(urlparse(url).path).suffix.lower()
+            ext = EXT_BY_MIME.get(mime.split(";")[0].strip()) or (suffix if suffix in EXT_BY_MIME.values() else ".png")
             dest = unique_path(folder, stem, ext)
-            dest.write_bytes(r.content)
+            dest.write_bytes(content)
             saved.append(dest.resolve())
         return saved

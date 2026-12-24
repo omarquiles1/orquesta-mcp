@@ -4,6 +4,7 @@ import sysconfig
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import (
@@ -15,8 +16,9 @@ from pydantic import (
     ValidationError,
     ValidationInfo,
     field_validator,
+    model_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, DotEnvSettingsSource, PydanticBaseSettingsSource, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_CONFIG = ROOT / "config" / "providers.yaml"
@@ -28,11 +30,10 @@ def runtime_root() -> Path:
 
 
 def default_providers_file() -> Path:
+    """Checkout: su config. Instalado: la empaquetada. Una config de proyecto exige
+    MEGACEREBRO_PROVIDERS_FILE explícito: abrir un repo ajeno no debe cambiar destinos ni carpetas."""
     if SOURCE_CONFIG.is_file():
         return SOURCE_CONFIG
-    project_config = Path.cwd() / "config" / "providers.yaml"
-    if project_config.is_file():
-        return project_config
     return Path(sysconfig.get_path("data")) / "providers.yaml"
 
 
@@ -49,6 +50,38 @@ def _config_base_dir(path: Path) -> Path:
     if resolved.parent.name == "config":
         return resolved.parent.parent
     return resolved.parent
+
+
+# Cada clave conocida solo puede viajar a su dominio oficial, venga de donde venga la configuración
+# (un providers.yaml modificado no puede redirigir OPENAI_API_KEY a otro servidor).
+OFFICIAL_KEY_HOSTS = {
+    "DEEPSEEK_API_KEY": "api.deepseek.com",
+    "OPENAI_API_KEY": "api.openai.com",
+    "XAI_API_KEY": "api.x.ai",
+    "GEMINI_API_KEY": "generativelanguage.googleapis.com",
+    "FAL_KEY": "queue.fal.run",
+}
+
+
+def https_host(url: str) -> str | None:
+    """Host en minúsculas de una URL https sin credenciales embebidas; None si no cumple."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+        return None
+    return parts.hostname.lower().rstrip(".")
+
+
+def check_key_destination(key_env: str, url: str) -> None:
+    """Lanza ValueError si la clave key_env iría a un destino no permitido."""
+    host = https_host(url)
+    if host is None:
+        raise ValueError(f"destino no permitido para {key_env}: se exige https sin credenciales en la URL")
+    official = OFFICIAL_KEY_HOSTS.get(key_env.upper())
+    if official and host != official:
+        raise ValueError(f"{key_env} solo puede enviarse a {official}, no a {host}")
 
 
 def _key(env: str) -> Any:
@@ -80,6 +113,19 @@ class Settings(BaseSettings):
     log_file: Path = Field(default_factory=lambda: runtime_root() / "logs" / "orquesta-mcp.log")
     log_level: str = "INFO"
 
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        if not SOURCE_CONFIG.is_file() and isinstance(dotenv_settings, DotEnvSettingsSource):
+            dotenv_settings = _KeysOnlyDotEnv(dotenv_settings)
+        return init_settings, env_settings, dotenv_settings, file_secret_settings
+
     def key(self, env_name: str) -> str | None:
         value = getattr(self, env_name.lower(), None)
         if not isinstance(value, str) or not value.strip():
@@ -94,6 +140,23 @@ class Settings(BaseSettings):
         names = ("deepseek_api_key", "openai_api_key", "xai_api_key", "gemini_api_key", "fal_key")
         names += tuple(self.provider_api_keys)
         return list(dict.fromkeys(v for v in (self.key(n) for n in names) if v))
+
+
+class _KeysOnlyDotEnv(PydanticBaseSettingsSource):
+    """Instalado, el .env es el del directorio de arranque (quizá un repo ajeno): solo aporta claves,
+    nunca rutas de configuración, salidas o logs. Esas se fijan con variables de entorno reales."""
+
+    PATH_FIELDS = frozenset({"providers_file", "outputs_dir", "log_file"})
+
+    def __init__(self, inner: DotEnvSettingsSource) -> None:
+        super().__init__(inner.settings_cls)
+        self.inner = inner
+
+    def get_field_value(self, field: Any, field_name: str) -> tuple[Any, str, bool]:
+        return self.inner.get_field_value(field, field_name)
+
+    def __call__(self) -> dict[str, Any]:
+        return {k: v for k, v in self.inner().items() if k not in self.PATH_FIELDS}
 
 
 class Price(BaseModel):
@@ -201,6 +264,23 @@ class ProvidersConfig(BaseModel):
     images: ImagesConfig
     cerebro: CerebroConfig = CerebroConfig()
     skills: SkillsConfig = SkillsConfig()
+
+    @model_validator(mode="after")
+    def _keys_only_to_official_hosts(self) -> "ProvidersConfig":
+        for name, p in self.providers.items():
+            try:
+                check_key_destination(p.api_key_env, p.base_url)
+            except ValueError as e:
+                raise ValueError(f"providers.{name}: {e}") from e
+        try:
+            check_key_destination(self.images.api_key_env, self.images.queue_url)
+        except ValueError as e:
+            raise ValueError(f"images.queue_url: {e}") from e
+        # El SDK de documentos siempre llama a Google: no se le puede dar la clave de otro proveedor.
+        doc_env = self.documents.api_key_env.upper()
+        if doc_env in OFFICIAL_KEY_HOSTS and doc_env != "GEMINI_API_KEY":
+            raise ValueError(f"documents.api_key_env: {self.documents.api_key_env} no es una clave de Gemini")
+        return self
 
 
 class ConfigError(Exception):

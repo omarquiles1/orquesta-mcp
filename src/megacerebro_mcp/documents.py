@@ -7,6 +7,7 @@ rutas dentro de documents.allowed_dirs.
 import asyncio
 import logging
 import mimetypes
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -23,6 +24,13 @@ log = logging.getLogger(__name__)
 PROVIDER = "gemini (documentos)"
 TEXT_SUFFIXES = {".txt", ".md", ".csv", ".json", ".py", ".m", ".tex", ".yaml", ".yml", ".xml", ".html", ".log"}
 MB = 1024 * 1024
+# Cifras de la documentación de Gemini (document-processing y tokens, revisada el 2026-12-24):
+# Gemini 3/4 cuentan ~1.120 tokens por página de PDF en resolución alta (560 por defecto), hasta 1.000
+# páginas por PDF; una imagen son 258 tokens por tesela de 768x768. Se usa el peor caso para reservar.
+TOKENS_PAGINA_PDF = 1120
+MAX_PAGINAS_PDF = 1000
+TOKENS_IMAGEN_MAX = 258 * 16          # hasta ~3072x3072 px sin decodificar la imagen
+_PAGINA_RE = re.compile(rb"/Type\s*/Page(?![a-zA-Z])")
 
 
 def guess_mime(path: Path) -> str:
@@ -32,11 +40,18 @@ def guess_mime(path: Path) -> str:
 
 
 def check_path(raw: str, allowed_dirs: list[Path], max_bytes: float) -> Path:
-    """Resuelve la ruta y exige que esté dentro de allowed_dirs, exista y no supere el tamaño."""
+    """Resuelve la ruta y exige que esté dentro de allowed_dirs, exista y no supere el tamaño.
+
+    Una ruta relativa se busca dentro de cada carpeta permitida, en orden ('informe.pdf' o
+    'sub/informe.pdf'); después pasa la misma comprobación que una absoluta, así que '..' o un
+    enlace simbólico que salga de la carpeta se siguen rechazando.
+    """
     path = Path(raw).expanduser()
     if not path.is_absolute():
-        raise ToolError(f"Ruta relativa no admitida: '{raw}'. Usa una ruta absoluta.")
-    resolved = path.resolve()  # sigue enlaces simbólicos y elimina '..'
+        candidates = [(d / path).resolve() for d in allowed_dirs]
+        resolved = next((c for c in candidates if c.is_file()), candidates[0])
+    else:
+        resolved = path.resolve()  # sigue enlaces simbólicos y elimina '..'
     if not any(resolved.is_relative_to(d) for d in allowed_dirs):
         allowed = ", ".join(str(d) for d in allowed_dirs)
         raise ToolError(f"Ruta fuera de las carpetas permitidas: {resolved}. Permitidas: {allowed} "
@@ -144,3 +159,17 @@ class DocumentAnalyzer:
 def _count(value: Any) -> int | None:
     """Recuento de tokens válido (0 incluido) o None si falta."""
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def tokens_maximos(path: Path) -> int:
+    """Cota superior de tokens de entrada de un archivo ya validado, para reservar presupuesto."""
+    size = path.stat().st_size
+    mime = guess_mime(path)
+    if mime == "application/pdf":
+        paginas = len(_PAGINA_RE.findall(path.read_bytes()))
+        if paginas == 0:      # páginas en flujos comprimidos: no se pueden contar sin un parser
+            paginas = MAX_PAGINAS_PDF
+        return min(paginas, MAX_PAGINAS_PDF) * TOKENS_PAGINA_PDF
+    if mime.startswith("image/"):
+        return TOKENS_IMAGEN_MAX
+    return size // 2 + 1      # texto: ~4 caracteres por token; se cuenta el doble por prudencia

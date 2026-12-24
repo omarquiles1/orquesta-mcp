@@ -12,12 +12,13 @@ from functools import lru_cache
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
 
 from .cerebro import Cerebro, CerebroError
-from .documents import DocumentAnalyzer
+from .documents import MB, DocumentAnalyzer, check_path, tokens_maximos
 from .gasto import Gasto
 from .images import AmbiguousSubmitError, FalClient
-from .jobs import JobRecord, JobStore
+from .jobs import MAX_FALLOS, JobRecord, JobStore
 from .log import register_secrets, setup_logging
 from .providers import LLMRouter
 from .retry import ToolError, format_error
@@ -39,6 +40,36 @@ mcp = MCPServer(
         "después con job_status. Los errores llegan como texto que empieza por 'ERROR' e indican qué hacer."
     ),
 )
+
+
+# Pistas MCP para el cliente: las de pago salen a internet (open_world) y conviene confirmarlas;
+# las locales solo leen. Ninguna borra nada.
+PAGO = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)
+CONSULTA_REMOTA = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True,
+                                  open_world_hint=True)
+LOCAL = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+TITULOS = {
+    "ask_model": ("Preguntar a otro modelo (de pago)", PAGO),
+    "analyze_documents": ("Analizar documentos con Gemini (de pago)", PAGO),
+    "image_submit": ("Generar imagen con fal.ai (de pago)", PAGO),
+    "job_status": ("Estado de un trabajo", CONSULTA_REMOTA),
+    "list_jobs": ("Trabajos recientes", LOCAL),
+    "list_providers": ("Proveedores y configuración", LOCAL),
+    "consumo": ("Gasto estimado", LOCAL),
+    "skills_buscar": ("Buscar skills", LOCAL),
+    "skills_leer": ("Leer skill", LOCAL),
+    "cerebro_indice": ("Índice del conocimiento", LOCAL),
+    "cerebro_leer": ("Leer conocimiento", LOCAL),
+    "cerebro_buscar": ("Buscar en el conocimiento", LOCAL),
+}
+
+
+def _tool():
+    """Registra la herramienta con su título y sus pistas según TITULOS."""
+    def deco(fn):
+        title, ann = TITULOS[fn.__name__]
+        return mcp.tool(title=title, annotations=ann)(fn)
+    return deco
 
 
 @dataclass
@@ -90,7 +121,7 @@ async def _safe(fn: Callable[[], Awaitable[str]]) -> str:
         return format_error(e)
 
 
-@mcp.tool()
+@_tool()
 async def ask_model(provider: str, prompt: str, system: str | None = None, model: str | None = None) -> str:
     """Pide a OTRO modelo de lenguaje una respuesta en texto (segunda opinión, comparar enfoques,
     delegar redacción o razonamiento a un modelo concreto).
@@ -120,8 +151,20 @@ async def ask_model(provider: str, prompt: str, system: str | None = None, model
         if app.cfg.defaults.presupuesto_diario_usd is not None and requested_model not in p.pricing:
             raise ToolError(f"No hay precio configurado para {name}/{requested_model}; no puedo aplicar "
                             "presupuesto_diario_usd con seguridad. Actualiza pricing en config/providers.yaml.")
+        reserva = None
+        if app.cfg.defaults.presupuesto_diario_usd is not None:
+            precio = p.pricing[requested_model]
+            salida_max = p.max_tokens or app.cfg.defaults.max_tokens
+            reserva = app.gasto.reservar(app.cfg.defaults.presupuesto_diario_usd,
+                                         _peor_caso(_tokens_texto(len(prompt) + len(system or "")), salida_max, precio))
 
         async def text() -> str:
+            try:
+                return await answer()
+            finally:
+                app.gasto.liberar(reserva)
+
+        async def answer() -> str:
             r = await app.router.ask(name, prompt, system, requested_model)
             if not hasattr(r, "cost_usd"):          # dobles de test que solo saben render()
                 return r.render()
@@ -142,7 +185,7 @@ async def ask_model(provider: str, prompt: str, system: str | None = None, model
     return await _safe(run)
 
 
-@mcp.tool()
+@_tool()
 async def analyze_documents(paths: list[str], question: str) -> str:
     """Analiza archivos locales con Gemini (PDF, texto, código, CSV, imágenes) y responde a `question`.
 
@@ -153,7 +196,8 @@ async def analyze_documents(paths: list[str], question: str) -> str:
     de documents.allowed_dirs (se rechazan); material confidencial que no deba salir a Google.
 
     Args:
-        paths: rutas ABSOLUTAS de archivos dentro de las carpetas permitidas (máx. 50 MB cada uno).
+        paths: rutas de archivos dentro de las carpetas permitidas (máx. 50 MB cada uno): absolutas o
+            relativas a una carpeta permitida, p. ej. 'informe.pdf'.
         question: qué quieres saber de los documentos.
 
     Devuelve: la respuesta de Gemini más una línea de metadatos (modelo, número de archivos, tokens,
@@ -168,8 +212,19 @@ async def analyze_documents(paths: list[str], question: str) -> str:
             if gemini is None or model not in gemini.pricing:
                 raise ToolError(f"No hay precio configurado para gemini/{model}; no puedo aplicar "
                                 "presupuesto_diario_usd con seguridad. Actualiza pricing en config/providers.yaml.")
+        reserva = None
+        if app.cfg.defaults.presupuesto_diario_usd is not None:
+            entrada = _tokens_texto(len(question)) + sum(_tokens_documento(app, raw) for raw in paths)
+            reserva = app.gasto.reservar(app.cfg.defaults.presupuesto_diario_usd, _peor_caso(
+                entrada, app.cfg.defaults.max_tokens, app.cfg.providers["gemini"].pricing[app.cfg.documents.model]))
 
         async def coro() -> str:
+            try:
+                return await documento()
+            finally:
+                app.gasto.liberar(reserva)
+
+        async def documento() -> str:
             texto = await app.docs.analyze(paths, question)
             uso = getattr(app.docs, "ultimo_uso", None)
             if uso:
@@ -193,7 +248,7 @@ async def analyze_documents(paths: list[str], question: str) -> str:
     return await _safe(run)
 
 
-@mcp.tool()
+@_tool()
 async def image_submit(prompt: str, model: str | None = None) -> str:
     """Encola la generación de una imagen en fal.ai y devuelve un job_id al instante.
 
@@ -241,6 +296,25 @@ async def image_submit(prompt: str, model: str | None = None) -> str:
     return await _safe(run)
 
 
+def _peor_caso(tokens_entrada: int, salida_max: int, precio) -> float:
+    """Coste máximo razonable para reservar antes de llamar: la entrada estimada por lo alto y toda
+    la salida permitida."""
+    return ((tokens_entrada + 64) * precio.input + salida_max * precio.output) / 1_000_000
+
+
+def _tokens_texto(caracteres: int) -> int:
+    """~4 caracteres por token de media; se cuentan 2 para no quedarse nunca corto."""
+    return caracteres // 2
+
+
+def _tokens_documento(app: App, raw: str) -> int:
+    """Tokens máximos de un documento ya validado contra allowed_dirs (0 si no pasa: analyze dará el error)."""
+    try:
+        return tokens_maximos(check_path(raw, app.cfg.documents.allowed_dirs, app.cfg.documents.max_file_mb * MB))
+    except (ToolError, OSError):
+        return 0
+
+
 def _render(job: JobRecord) -> str:
     if job.status == "FALLIDO":
         return f"FALLIDO job_id={job.job_id}\n{job.error}"
@@ -269,7 +343,7 @@ async def _poll_fal(app: App, job: JobRecord) -> str:
     return _render(job)
 
 
-@mcp.tool()
+@_tool()
 async def job_status(job_id: str) -> str:
     """Consulta un trabajo largo (imagen, o texto/documento que devolvió PENDIENTE).
 
@@ -289,14 +363,25 @@ async def job_status(job_id: str) -> str:
         if job.remote is None:
             return f"EN_CURSO job_id={job.job_id} ({job.kind}, {job.elapsed()})"
         try:
-            return await asyncio.wait_for(_poll_fal(app, job), app.cfg.defaults.tool_deadline_s)
+            out = await asyncio.wait_for(_poll_fal(app, job), app.cfg.defaults.tool_deadline_s)
         except TimeoutError:
             return f"EN_CURSO job_id={job.job_id} (fal no respondió a tiempo; vuelve a consultar)"
+        except ToolError as e:
+            job.fallos += 1
+            if job.fallos >= MAX_FALLOS:
+                app.jobs.finish(job, error=f"ERROR: {MAX_FALLOS} consultas fallidas seguidas; último error: {e}")
+                return _render(job)
+            app.jobs.save()
+            raise ToolError(f"{e} (intento {job.fallos}/{MAX_FALLOS}; vuelve a consultar)") from e
+        if job.fallos and not job.done:
+            job.fallos = 0
+            app.jobs.save()
+        return out
 
     return await _safe(run)
 
 
-@mcp.tool()
+@_tool()
 async def list_jobs(limit: int = 10) -> str:
     """Lista los últimos trabajos largos (imágenes y tareas que pasaron a segundo plano), del más reciente
     al más antiguo, con estado, modelo, fecha, inicio del prompt y ruta del resultado.
@@ -319,7 +404,7 @@ async def list_jobs(limit: int = 10) -> str:
     return await _safe(run)
 
 
-@mcp.tool()
+@_tool()
 async def list_providers() -> str:
     """Lista proveedores y modelos configurados, si su clave está en .env y los límites activos.
 
@@ -336,8 +421,9 @@ async def list_providers() -> str:
         lines = [f"{n} [{ok(p.api_key_env)}] defecto={p.default_model} · modelos: {', '.join(p.models)}"
                  for n, p in app.cfg.providers.items()]
         doc, img = app.cfg.documents, app.cfg.images
+        carpetas = ", ".join(str(p) + ("" if p.is_dir() else " (no existe: créala)") for p in doc.allowed_dirs)
         lines.append(f"analyze_documents [{ok(doc.api_key_env)}] modelo={doc.model} · máx {doc.max_file_mb:.0f} MB "
-                     f"· carpetas: {', '.join(str(p) for p in doc.allowed_dirs)}")
+                     f"· carpetas: {carpetas}")
         lines.append(f"image_submit [{ok(img.api_key_env)}] defecto={img.default_model} · encoladas o ambiguas "
                      f"{app.fal.submitted}/{img.max_images_per_session} esta sesión")
         lines.append(f"límites: max_tokens={d.max_tokens} · timeout={d.timeout_s:.0f} s · plazo herramienta="
@@ -349,7 +435,7 @@ async def list_providers() -> str:
     return await _safe(run)
 
 
-@mcp.tool()
+@_tool()
 async def consumo(dias: int = 30) -> str:
     """Gasto estimado registrado (modelos, documentos e imágenes) y el de hoy frente al tope diario.
     Sin red ni coste.
@@ -384,7 +470,7 @@ def get_skills() -> Registro:
     return _registros[carpeta][1]
 
 
-@mcp.tool()
+@_tool()
 async def skills_buscar(consulta: str, repo: str | None = None, lenguaje: str | None = None,
                         tipo_tarea: str | None = None, riesgo: str | None = None, maximo: int = SKILLS_MAX) -> str:
     """Busca en el registro de skills (skills/<id>/SKILL.md + skill.json) las que sirven para una tarea.
@@ -412,7 +498,7 @@ async def skills_buscar(consulta: str, repo: str | None = None, lenguaje: str | 
     return await _safe(run)
 
 
-@mcp.tool()
+@_tool()
 async def skills_leer(skill_id: str) -> str:
     """Lee una skill completa: instrucciones y contrato (entradas, salidas, precondiciones, verificación).
     Sin red ni coste.
@@ -453,7 +539,7 @@ async def _cerebro_safe(fn: Callable[[Cerebro], str]) -> str:
     return await _safe(run)
 
 
-@mcp.tool()
+@_tool()
 async def cerebro_indice(con_resumen: bool = False) -> str:
     """Índice de la base de conocimiento local (pilares y temas), sin red ni coste.
 
@@ -465,7 +551,7 @@ async def cerebro_indice(con_resumen: bool = False) -> str:
     return await _cerebro_safe(lambda c: c.indice(con_resumen))
 
 
-@mcp.tool()
+@_tool()
 async def cerebro_leer(ref: str) -> str:
     """Lee un tema (o el índice de un pilar) de la base de conocimiento local.
 
@@ -486,7 +572,7 @@ async def cerebro_leer(ref: str) -> str:
     return await _cerebro_safe(leer)
 
 
-@mcp.tool()
+@_tool()
 async def cerebro_buscar(consulta: str, maximo: int = 3) -> str:
     """Busca por palabras (BM25, sin tildes ni mayúsculas) en la base de conocimiento local.
 

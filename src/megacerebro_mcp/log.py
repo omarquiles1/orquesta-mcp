@@ -56,7 +56,7 @@ def setup_logging(log_file: Path, level: str = "INFO") -> None:
     root.addHandler(stderr)
 
     try:
-        log_file.parent.mkdir(parents=True, exist_ok=True)
+        log_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         fh = RotatingFileHandler(log_file, maxBytes=2_000_000, backupCount=3, encoding="utf-8")
         fh.setFormatter(MaskingFormatter(FORMAT))
         root.addHandler(fh)

@@ -8,7 +8,7 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from .retry import ToolError, explain, with_retries
-from .settings import Provider, ProvidersConfig, Settings
+from .settings import Provider, ProvidersConfig, Settings, check_key_destination
 
 log = logging.getLogger(__name__)
 
@@ -70,6 +70,10 @@ class LLMRouter:
         if not key:
             raise ToolError(f"Falta {p.api_key_env} en .env (proveedor '{name}'). "
                             "Añádela y reinicia el servidor (/mcp).")
+        try:
+            check_key_destination(p.api_key_env, p.base_url)
+        except ValueError as e:
+            raise ToolError(f"Proveedor '{name}': {e}. Revisa base_url en config/providers.yaml.") from e
         if name not in self._clients:
             self._clients[name] = AsyncOpenAI(
                 api_key=key,

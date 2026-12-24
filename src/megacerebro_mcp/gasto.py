@@ -13,9 +13,10 @@ Idea tomada de ECC (github.com/affaan-m/ECC, MIT): `cost-tracking` y `cost-aware
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -27,6 +28,23 @@ log = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class Gasto:
     ruta: Path
+    # Reservas en memoria de llamadas en curso: el tope cuenta lo gastado MÁS lo que puede costar lo que
+    # ya está en marcha, así que varias llamadas simultáneas no lo sobrepasan entre todas.
+    _reservas: dict[int, float] = field(default_factory=dict, compare=False, repr=False)
+    _ids: itertools.count = field(default_factory=itertools.count, compare=False, repr=False)
+
+    def reservar(self, tope_usd: float | None, importe_usd: float) -> int | None:
+        """Comprueba el tope contando las reservas vivas y reserva importe_usd. None si no hay tope."""
+        if tope_usd is None:
+            return None
+        self.comprobar(tope_usd, reserva_usd=importe_usd)
+        rid = next(self._ids)
+        self._reservas[rid] = importe_usd
+        return rid
+
+    def liberar(self, rid: int | None) -> None:
+        if rid is not None:
+            self._reservas.pop(rid, None)
 
     def anotar(self, herramienta: str, proveedor: str, modelo: str, entrada: int | None, salida: int | None,
                coste_usd: float | None, latencia_s: float | None = None, *, modelo_solicitado: str | None = None,
@@ -44,7 +62,7 @@ class Gasto:
         if estado:
             fila["estado"] = estado
         try:
-            self.ruta.parent.mkdir(parents=True, exist_ok=True)
+            self.ruta.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with self.ruta.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(fila, ensure_ascii=False) + "\n")
         except OSError as e:          # el registro nunca tumba una respuesta ya pagada
@@ -78,9 +96,10 @@ class Gasto:
                             f"el tope de {tope_usd:.2f} USD con seguridad. Revisa pricing y consumo antes "
                             "de habilitar más llamadas.")
         gastado = sum(f["coste_usd"] for f in filas)
-        proyectado = gastado + reserva_usd
+        en_curso = sum(self._reservas.values())
+        proyectado = gastado + en_curso + reserva_usd
         if proyectado >= tope_usd:
-            reserva = f" más reserva estimada {reserva_usd:.4f}" if reserva_usd else ""
+            reserva = f" más reservas estimadas {en_curso + reserva_usd:.4f}" if en_curso + reserva_usd else ""
             raise ToolError(f"Presupuesto diario agotado: {gastado:.4f}{reserva} = {proyectado:.4f} de "
                             f"{tope_usd:.2f} USD hoy. Resuélvelo "
                             "sin otro modelo, espera a mañana o sube defaults.presupuesto_diario_usd en "

@@ -11,6 +11,10 @@ wheels/
 
 # Secretos y artefactos locales
 .env
+.env.*
+!.env.example
+*.pem
+*.key
 outputs/
 logs/
 documents/
